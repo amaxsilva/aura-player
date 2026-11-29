@@ -1,12 +1,15 @@
 {
-  "id": "com.auraplayer.tv.beta",
-  "version": "1.3.4",
+  "id": "com.iptvpremium.player",
+  "version": "1.0.4",
   "vendor": "Aura",
   "type": "web",
   "main": "index.html",
   "title": "Aura Player",
-  "icon": "assets/icon.png",
-  "requiredPermissions": [
-    "INTERNET"
-  ]
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "bgColor": "#07090e",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": false,
+  "requiredACG": []
 }
