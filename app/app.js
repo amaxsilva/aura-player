@@ -19,7 +19,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.0.4';
+  var APP_VERSION = '1.0.0';
 
   // =========================================================================
   // CONFIGURAÇÃO — preencha antes de empacotar
@@ -36,7 +36,7 @@
     PROGRESS_LOCAL_INTERVAL_MS: 5000,         // grava progresso local a cada 5 s
     PROGRESS_REMOTE_INTERVAL_MS: 30000,       // envia ao Supabase a cada 30 s
     SYNC_FLUSH_INTERVAL_MS: 20000,            // tenta esvaziar a fila a cada 20 s
-    SYNC_PULL_INTERVAL_MS: 5 * 60 * 1000,     // busca novidades a cada 5 min
+    SYNC_PULL_INTERVAL_MS: 45 * 1000,     // busca novidades a cada 45 s
     COMPLETE_RATIO: 0.93,                     // >= 93% assistido = concluído
     MIN_RESUME_SECONDS: 30,                   // abaixo disso não oferece "continuar"
     NEXT_EPISODE_COUNTDOWN: 10,
@@ -472,7 +472,7 @@
   var Store = {
     progress: {}, favs: {}, _t: null,
     load: function () {
-      var p = LS.get(Sync.storageKey('progress'), {}), f = LS.get(Sync.storageKey('favorites'), {});
+      var p = LS.get('progress', {}), f = LS.get('favorites', {});
       this.progress = (p && typeof p === 'object' && !isArr(p)) ? p : {};
       this.favs = (f && typeof f === 'object' && !isArr(f)) ? f : {};
     },
@@ -485,8 +485,8 @@
     flushNow: function () {
       if (this._t) { clearTimeout(this._t); this._t = null; }
       this.trim(CONFIG.MAX_LOCAL_PROGRESS);
-      if (!LS.set(Sync.storageKey('progress'), this.progress)) { this.trim(150); LS.set(Sync.storageKey('progress'), this.progress); }
-      LS.set(Sync.storageKey('favorites'), this.favs);
+      if (!LS.set('progress', this.progress)) { this.trim(150); LS.set('progress', this.progress); }
+      LS.set('favorites', this.favs);
     },
     trim: function (max) {
       var keys = [], k;
@@ -605,128 +605,22 @@
   var PROG_COLS = 'source_id,content_type,content_id,series_id,season_number,episode_number,position_seconds,duration_seconds,completed,title,series_title,poster_url,container_ext,client_updated_at';
   var FAV_COLS = 'source_id,content_type,content_id,title,poster_url,container_ext,is_deleted,client_updated_at';
 
-  // SHA-256 somente para separar o armazenamento local por credencial.
-  // Não autentica o usuário; a autorização continua sendo JWT + RLS.
-  function syncLocalHash(value) {
-    var text = unescape(encodeURIComponent(value)), words = [], i, j, t, a, b, c, d, e, f, g, h;
-    var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
-    var K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-      0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
-    function R(x,n) { return (x >>> n) | (x << (32-n)); }
-    for (i=0;i<text.length;i++) words[i>>2] = (words[i>>2] || 0) | text.charCodeAt(i) << (24-(i%4)*8);
-    words[text.length>>2] = (words[text.length>>2] || 0) | 0x80 << (24-(text.length%4)*8);
-    words[(((text.length+8)>>6)+1)*16-1] = text.length*8;
-    for (i=0;i<words.length;i+=16) {
-      var w=[];
-      for (j=0;j<64;j++) {
-        if (j<16) w[j]=words[i+j] | 0;
-        else { var x=w[j-15], y=w[j-2]; w[j]=((R(x,7)^R(x,18)^(x>>>3)) + w[j-16] + (R(y,17)^R(y,19)^(y>>>10)) + w[j-7]) | 0; }
-      }
-      a=H[0];b=H[1];c=H[2];d=H[3];e=H[4];f=H[5];g=H[6];h=H[7];
-      for (j=0;j<64;j++) {
-        t=(h+(R(e,6)^R(e,11)^R(e,25))+((e&f)^((~e)&g))+K[j]+w[j]) | 0;
-        var t2=((R(a,2)^R(a,13)^R(a,22))+((a&b)^(a&c)^(b&c))) | 0;
-        h=g;g=f;f=e;e=(d+t)|0;d=c;c=b;b=a;a=(t+t2)|0;
-      }
-      H[0]=(H[0]+a)|0;H[1]=(H[1]+b)|0;H[2]=(H[2]+c)|0;H[3]=(H[3]+d)|0;
-      H[4]=(H[4]+e)|0;H[5]=(H[5]+f)|0;H[6]=(H[6]+g)|0;H[7]=(H[7]+h)|0;
-    }
-    var hex=''; for(i=0;i<8;i++) hex+=('00000000'+(H[i]>>>0).toString(16)).slice(-8); return hex;
-  }
-
   var Sync = {
     session: null, pending: {}, deviceKey: null, status: 'off', lastSync: 0, lastError: null,
     _flushing: false, _flushTimer: null, _refreshP: null,
     configured: function () { return !!(CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY); },
-    active: function () { return this.configured() && !!this.scope && !!this.session; },
-    scope: null, epoch: 0, _connecting: null, _cancel: null,
-    storageKey: function (kind) { return 'v3.' + (this.scope || 'signed-out') + '.' + kind; },
-    current: function (epoch) { return this.epoch === epoch; },
-    selectAccount: function (creds, allowLegacyImport) {
-      // Persist old account before replacing scope. Legacy keys are never imported.
-      if (this.scope) { Store.flushNow(); LS.set(this.storageKey('pending'), this.pending); }
-      this.epoch++;
-      if (this._cancel) this._cancel.cancel();
-      this._cancel = new Cancel();
-      clearTimeout(this._flushTimer);
-      this._refreshP = null; this._connecting = null; this._flushing = false;
-      this.lastSync = 0; this.lastError = null;
-      this.scope = creds ? encodeURIComponent(JSON.stringify([creds.server, creds.username])) + '.' + syncLocalHash(JSON.stringify([creds.server, creds.username, creds.password])) : null;
-      if (allowLegacyImport && creds) this.importUnboundLegacy(creds);
-      var saved = this.scope ? LS.get(this.storageKey('session'), null) : null;
-      this.session = saved && saved.access_token && saved.refresh_token && saved.user && saved.user.id ? saved : null;
-      var pending = this.scope ? LS.get(this.storageKey('pending'), {}) : {};
-      this.pending = pending && typeof pending === 'object' && !isArr(pending) ? pending : {};
-      Store.load();
-      this.setStatus(this.active() ? 'idle' : 'off');
-    },
-    importUnboundLegacy: function (creds) {
-      // Somente na primeira abertura da atualização com a conta já salva.
-      // Nunca transfere sessão/owner, nem importa saves de uma conta remota antiga.
-      var old = 'v2.' + encodeURIComponent(JSON.stringify([creds.server, creds.username])) + '.';
-      if (LS.get(old + 'owner', null) || LS.get(old + 'migrated_v3', null)) return;
-      var kinds = ['progress', 'favorites', 'pending'], ok = true;
-      for (var i = 0; i < kinds.length; i++) {
-        var kind = kinds[i], data = LS.get(old + kind, null);
-        if (data && LS.get(this.storageKey(kind), null) === null) ok = LS.set(this.storageKey(kind), data) && ok;
-      }
-      if (ok) LS.set(old + 'migrated_v3', this.scope);
-    },
+    active: function () { return this.configured() && !!this.session; },
     init: function () {
       var self = this;
       this.deviceKey = LS.get('device_key', null);
       if (!this.deviceKey) { this.deviceKey = uuid(); LS.set('device_key', this.deviceKey); }
-      this.selectAccount(Xtream.creds, true);
+      var s = LS.get('sb_session', null);
+      this.session = (s && s.access_token && s.refresh_token) ? s : null;
+      var p = LS.get('sync_pending', {});
+      this.pending = (p && typeof p === 'object' && !isArr(p)) ? p : {};
+      this.setStatus(this.active() ? (this.pendingCount() ? 'pending' : 'idle') : 'off');
       setInterval(function () { self.flush(); }, CONFIG.SYNC_FLUSH_INTERVAL_MS);
-      setInterval(function () { if (self.active()) self.pullAll(); else self.connectIptv(); }, CONFIG.SYNC_PULL_INTERVAL_MS);
-    },
-    connectIptv: function () {
-      var self = this, c = Xtream.creds, epoch = this.epoch;
-      if (!this.configured() || !c || !this.scope) return Promise.resolve(false);
-      if (this._connecting) return this._connecting;
-      if (this.active()) return this.afterLogin().then(function () { return self.current(epoch); });
-      this.setStatus('syncing');
-      var operation = request({method: 'POST',
-        url: CONFIG.SUPABASE_URL.replace(/\/+$/, '') + '/functions/v1/iptv-login',
-        headers: {apikey: CONFIG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json'},
-        body: {server: c.server, username: c.username, password: c.password}, cancel: this._cancel, timeout: 60000
-      }).then(function (d) {
-        if (!self.current(epoch)) return false;
-        if (!d || d.identity_version !== 3) throw makeErr('sync_update_required', 'Atualize a função iptv-login para a versão 1.0.3 no Supabase.');
-        if (!d.user || !d.user.id) throw makeErr('auth', 'Resposta de sincronização inválida.');
-        var owner = LS.get(self.storageKey('owner'), null);
-        if (owner && owner !== d.user.id) throw makeErr('auth', 'A identidade da sincronização mudou. Seus dados locais foram preservados; contate o suporte.');
-        self.saveSession(d);
-        LS.set(self.storageKey('owner'), d.user.id);
-        return self.afterLogin().then(function () { return self.current(epoch); });
-      }).then(function (ok) {
-        if (self.current(epoch)) self._connecting = null;
-        return ok;
-      }, function (err) {
-        if (!self.current(epoch)) return false;
-        self._connecting = null;
-        self.setStatus(self.netStatus(err), makeErr('sync', self.loginError(err)));
-        return false; // Playback remains available when cloud sync is unavailable.
-      });
-      this._connecting = operation;
-      return operation;
-    },
-    loginError: function (err) {
-      var code = err && err.data && err.data.code;
-      var messages = {provision_limited: 'Limite diário de criação de contas atingido. Contate o administrador.',
-        invalid_iptv_login: 'O provedor não confirmou o acesso IPTV para sincronizar.',
-        provider_unavailable: 'O provedor não respondeu ao serviço de sincronização.',
-        unsafe_server: 'O endereço informado não é um servidor público permitido.',
-        try_later: 'Muitas tentativas. Aguarde um minuto e tente novamente.',
-        setup_required: 'O serviço de sincronização ainda precisa ser configurado.',
-        login_unavailable: 'A sincronização está temporariamente indisponível.'};
-      return messages[code] || errMsg(err);
+      setInterval(function () { self.pullAll(); }, CONFIG.SYNC_PULL_INTERVAL_MS);
     },
     setStatus: function (s, err) {
       this.status = s;
@@ -736,9 +630,9 @@
     pendingCount: function () { var n = 0; for (var k in this.pending) { if (this.pending.hasOwnProperty(k)) n++; } return n; },
     isPending: function (kind, key) { return !!this.pending[kind + '::' + key]; },
     enqueue: function (kind, key) {
-      if (!this.configured() || !this.scope) return;
+      if (!this.configured()) return;
       this.pending[kind + '::' + key] = 1;
-      LS.set(this.storageKey('pending'), this.pending);
+      LS.set('sync_pending', this.pending);
       if (this.active() && this.status !== 'syncing') this.setStatus('pending');
       this.flushSoon();
     },
@@ -751,7 +645,7 @@
     authReq: function (path, body, token) {
       var h = {apikey: CONFIG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json'};
       if (token) h.Authorization = 'Bearer ' + token;
-      return request({method: 'POST', url: CONFIG.SUPABASE_URL.replace(/\/+$/, '') + '/auth/v1/' + path, headers: h, body: body, cancel: this._cancel});
+      return request({method: 'POST', url: CONFIG.SUPABASE_URL.replace(/\/+$/, '') + '/auth/v1/' + path, headers: h, body: body});
     },
     saveSession: function (d) {
       if (!d || !d.access_token || !d.refresh_token) throw makeErr('auth', 'Resposta de login inválida.');
@@ -761,61 +655,65 @@
         expires_at: d.expires_at ? d.expires_at * 1000 : Date.now() + (d.expires_in || 3600) * 1000,
         user: {id: u.id || null, email: u.email || ''}
       };
-      LS.set(this.storageKey('session'), this.session);
+      LS.set('sb_session', this.session);
+    },
+    signIn: function (email, pw) {
+      var self = this;
+      return this.authReq('token?grant_type=password', {email: email, password: pw}).then(function (d) {
+        self.saveSession(d);
+        self.setStatus('idle');
+        return self.afterLogin();
+      });
+    },
+    signUp: function (email, pw) {
+      var self = this;
+      return this.authReq('signup', {email: email, password: pw}).then(function (d) {
+        if (d && d.access_token) { self.saveSession(d); self.setStatus('idle'); return self.afterLogin().then(function () { return 'ok'; }); }
+        return 'confirm';
+      });
     },
     afterLogin: function () {
-      var self = this, epoch = this.epoch;
+      var self = this;
       return this.registerDevice()
-        .then(null, function () { /* Sync retries device registration on next login. */ })
-        .then(function () { if (self.current(epoch)) return self.pullAll(); })
-        .then(function () { if (self.current(epoch) && !self.lastError) return self.flush(); });
+        .then(null, function (e) { Log.warn('Falha ao registrar dispositivo', e); })
+        .then(function () { return self.pullAll(); })
+        .then(function () { return self.flush(); });
     },
     signOut: function () {
-      // Local logout only: do not invalidate sessions on the user's other TVs.
-      LS.del(this.storageKey('session'));
+      var s = this.session;
       this.session = null;
-      this.epoch++;
-      if (this._cancel) this._cancel.cancel();
-      this._cancel = new Cancel();
-      this._refreshP = null; this._connecting = null; this._flushing = false;
+      LS.del('sb_session');
       this.setStatus('off');
+      if (s) this.authReq('logout', {}, s.access_token).then(null, function (e) { Log.warn('Logout remoto falhou (sessão local já removida)', e); });
     },
     token: function (force) {
-      var self = this, s = this.session, epoch = this.epoch;
+      var self = this, s = this.session;
       if (!s) return Promise.reject(makeErr('no_session', 'Sincronização desconectada.'));
       if (!force && s.expires_at - 60000 > Date.now()) return Promise.resolve(s.access_token);
       if (this._refreshP) return this._refreshP;
       this._refreshP = this.authReq('token?grant_type=refresh_token', {refresh_token: s.refresh_token}).then(function (d) {
-        if (!self.current(epoch)) throw makeErr('aborted', 'Conta alterada.');
-        if (d.user && d.user.id && d.user.id !== s.user.id) throw makeErr('auth', 'Identidade de sessão inválida.');
         self._refreshP = null;
         self.saveSession(d);
         return self.session.access_token;
       }, function (err) {
-        if (!self.current(epoch)) throw err;
         self._refreshP = null;
         if (err.code === 'http' && err.status >= 400 && err.status < 500) {
-          self.session = null; LS.del(self.storageKey('session'));
-          self.setStatus('expired', makeErr('expired', 'Sessão de sincronização expirada. Use Reconectar sincronização nas Configurações.'));
+          self.session = null; LS.del('sb_session');
+          self.setStatus('expired', makeErr('expired', 'Sessão de sincronização expirada. Entre novamente em Configurações.'));
         }
         throw err;
       });
       return this._refreshP;
     },
     rest: function (method, path, body, prefer, retried) {
-      var self = this, epoch = this.epoch, cancel = this._cancel;
+      var self = this;
       return this.token(false).then(function (tok) {
-        if (!self.current(epoch)) throw makeErr('aborted', 'Conta alterada.');
         var h = {apikey: CONFIG.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json', Accept: 'application/json'};
         if (prefer) h.Prefer = prefer;
-        return request({method: method, url: CONFIG.SUPABASE_URL.replace(/\/+$/, '') + '/rest/v1/' + path, headers: h, body: body, cancel: cancel})
-          .then(function (result) {
-            if (!self.current(epoch)) throw makeErr('aborted', 'Conta alterada.');
-            return result;
-          }, function (err) {
-            if (!self.current(epoch)) throw err;
+        return request({method: method, url: CONFIG.SUPABASE_URL.replace(/\/+$/, '') + '/rest/v1/' + path, headers: h, body: body})
+          .then(null, function (err) {
             if (err.status === 401 && !retried) {
-              return self.token(true).then(function () { if (!self.current(epoch)) throw makeErr('aborted', 'Conta alterada.'); return self.rest(method, path, body, prefer, true); });
+              return self.token(true).then(function () { return self.rest(method, path, body, prefer, true); });
             }
             throw err;
           });
@@ -829,7 +727,7 @@
     },
     netStatus: function (err) { return (err && (err.code === 'network' || err.code === 'timeout')) ? 'offline' : 'error'; },
     flush: function () {
-      var self = this, epoch = this.epoch;
+      var self = this;
       if (!this.active() || this._flushing) return Promise.resolve();
       var prog = [], fav = [], sent = {}, k;
       for (k in this.pending) {
@@ -857,51 +755,47 @@
         }
       }
       if (!prog.length && !fav.length) {
-        LS.set(this.storageKey('pending'), this.pending);
-        if (!this.lastError) this.setStatus('idle');
+        LS.set('sync_pending', this.pending);
+        this.setStatus('idle');
         return Promise.resolve();
       }
       this._flushing = true;
       this.setStatus('syncing');
       var p = Promise.resolve();
-      if (prog.length) p = p.then(function () { if (!self.current(epoch)) throw makeErr('aborted', 'Conta alterada.'); return self.rest('POST', 'rpc/sync_watch_history', {p_items: prog, p_device_key: self.deviceKey}); });
-      if (fav.length) p = p.then(function () { if (!self.current(epoch)) throw makeErr('aborted', 'Conta alterada.'); return self.rest('POST', 'rpc/sync_favorites', {p_items: fav}); });
+      if (prog.length) p = p.then(function () { return self.rest('POST', 'rpc/sync_watch_history', {p_items: prog, p_device_key: self.deviceKey}); });
+      if (fav.length) p = p.then(function () { return self.rest('POST', 'rpc/sync_favorites', {p_items: fav}); });
       return p.then(function () {
-        if (!self.current(epoch)) return;
         for (var s in sent) {
           var j = s.indexOf('::'), kd = s.slice(0, j), ky = s.slice(j + 2);
           var cur = kd === 'progress' ? Store.progress[ky] : Store.favs[ky];
           // Só remove da fila se o registro não mudou durante o envio.
           if (!cur || cur.client_updated_at === sent[s]) delete self.pending[s];
         }
-        LS.set(self.storageKey('pending'), self.pending);
+        LS.set('sync_pending', self.pending);
         self._flushing = false;
         self.lastSync = Date.now();
         self.setStatus(self.pendingCount() ? 'pending' : 'idle');
         Bus.emit('fav-changed');
       }, function (err) {
-        if (!self.current(epoch)) return;
         self._flushing = false;
         Log.warn('Falha ao enviar sincronização (fica na fila)', err);
         if (self.active()) self.setStatus(self.netStatus(err), err);
       });
     },
     pullAll: function () {
-      var self = this, epoch = this.epoch;
+      var self = this;
       if (!this.active() || !Xtream.sourceId) return Promise.resolve(false);
       var sid = encodeURIComponent(Xtream.sourceId);
       return Promise.all([
         this.rest('GET', 'watch_history?select=' + PROG_COLS + '&source_id=eq.' + sid + '&order=client_updated_at.desc&limit=400'),
         this.rest('GET', 'favorites?select=' + FAV_COLS + '&source_id=eq.' + sid + '&order=client_updated_at.desc&limit=1000')
       ]).then(function (res) {
-        if (!self.current(epoch)) return false;
         var a = Store.mergeRemote('progress', res[0]), b = Store.mergeRemote('favorite', res[1]);
         self.lastSync = Date.now();
         if (self.status !== 'syncing') self.setStatus(self.pendingCount() ? 'pending' : 'idle');
         if (a || b) Bus.emit('data-changed');
         return a || b;
       }, function (err) {
-        if (!self.current(epoch)) return false;
         Log.warn('Falha ao buscar dados do Supabase', err);
         if (self.active()) self.setStatus(self.netStatus(err), err);
         return false;
@@ -909,7 +803,7 @@
     },
     // Busca o estado mais recente de UM conteúdo (usado ao abrir os detalhes).
     pullOne: function (item) {
-      var self = this, epoch = this.epoch;
+      var self = this;
       if (!this.active() || !Xtream.sourceId) return Promise.resolve(false);
       var sid = encodeURIComponent(Xtream.sourceId), id = encodeURIComponent(item.id);
       var q = item.type === 'series'
@@ -919,10 +813,9 @@
         this.rest('GET', q),
         this.rest('GET', 'favorites?select=' + FAV_COLS + '&source_id=eq.' + sid + '&content_type=eq.' + item.type + '&content_id=eq.' + id)
       ]).then(function (res) {
-        if (!self.current(epoch)) return false;
         var a = Store.mergeRemote('progress', res[0]), b = Store.mergeRemote('favorite', res[1]);
         return a || b;
-      }, function (err) { if (!self.current(epoch)) return false; Log.warn('Falha ao buscar progresso remoto', err); if (self.active()) self.setStatus(self.netStatus(err), err); return false; });
+      }, function (err) { Log.warn('Falha ao buscar progresso remoto', err); if (self.active()) self.setStatus(self.netStatus(err), err); return false; });
     }
   };
 
@@ -1314,12 +1207,11 @@
         LS.set('iptv_creds', creds);
         LS.set('last_login', {server: server, username: user});
         Xtream.setCreds(creds);
-        Sync.selectAccount(creds);
         Xtream.userInfo = ui;
         Catalog.reset();
         self.setStatus('Conectado!', 'ok');
         Screens.replace('home');
-        Sync.connectIptv();
+        if (Sync.active()) Sync.pullAll().then(function () { return Sync.flush(); });
       }, function (err) {
         self.busy = false;
         Log.warn('Falha no login IPTV', err);
@@ -1348,9 +1240,8 @@
 
   var Home = {
     el: null, section: 'movie', view: 'rows', browseFromRows: false,
-    topCategories: function () { return this.section === 'movie' || this.section === 'series'; },
     // visão grade
-    cats: [], catIdx: 0, grid: null, cancel: null, catTimer: null, searchTimer: null, searchSeq: 0, searchQ: '', searchLoading: false, loadSeq: 0,
+    cats: [], catIdx: 0, grid: null, cancel: null, catTimer: null, searchTimer: null, searchSeq: 0, searchQ: '', loadSeq: 0,
     lastCats: {}, pendingGridFocus: false, retryFn: null,
     // visão fileiras
     rows: [], rowIdx: 0, rowsGen: 0, rowQueue: [], rowBusy: 0, heroInfoTimer: null, heroCancel: null, heroKey: null, rowsRetryFn: null,
@@ -1454,16 +1345,16 @@
       this.clearSearch();
       this.abort();
       $('search-input').setAttribute('placeholder', 'Buscar em ' + this.TITLES[sec]);
-      // Filmes e séries usam categorias no topo e o catálogo em grade.
-      var top = this.topCategories();
-      this.el.classList.toggle('top-categories', top);
-      $('cat-list').classList.toggle('d-seasons', top);
-      $('browse-section-title').textContent = this.TITLES[sec];
-      this.abortRows();
-      this.browseFromRows = false;
-      this.pendingGridFocus = false;
-      this.setView('browse');
-      this.loadCats(focusAfter);
+      if (sec === 'movie' || sec === 'series') {
+        this.browseFromRows = false;
+        this.setView('rows');
+        this.buildRows(focusAfter);
+      } else {
+        this.abortRows();
+        this.browseFromRows = false;
+        this.setView('browse');
+        this.loadCats(focusAfter);
+      }
     },
 
     // ---------------------------------------------------------------- fileiras
@@ -1836,7 +1727,7 @@
     renderCats: function () {
       var self = this, list = $('cat-list'), sec = this.section;
       list.innerHTML = '';
-      list.scrollTop = 0; list.scrollLeft = 0;
+      list.scrollTop = 0;
       for (var i = 0; i < this.cats.length; i++) {
         (function (c, i) {
           var e = el('div', 'cat-item focusable' + (c.pseudo ? ' pseudo' : ''));
@@ -1848,7 +1739,7 @@
           // Troca de categoria ao parar o foco (debounce evita requisições ao rolar a lista).
           e._onFocus = function () {
             clearTimeout(self.catTimer);
-            if (!self.topCategories() && (i !== self.catIdx || self.searchQ)) {
+            if (i !== self.catIdx || self.searchQ) {
               self.catTimer = setTimeout(function () { self.clearSearch(); self.selectCat(i); }, 450);
             }
           };
@@ -1937,59 +1828,32 @@
     clearSearch: function () {
       $('search-input').value = '';
       this.searchQ = '';
-      this.searchLoading = false;
-      this.pendingGridFocus = false;
       this.searchSeq++;
       clearTimeout(this.searchTimer);
     },
     onSearchInput: function () {
       var self = this, v = $('search-input').value;
-      this.pendingGridFocus = false;
       clearTimeout(this.searchTimer);
       this.searchTimer = setTimeout(function () { self.runSearch(v); }, CONFIG.SEARCH_DEBOUNCE_MS);
     },
-    focusSearchResults: function () {
-      clearTimeout(this.catTimer);
-      clearTimeout(this.searchTimer);
-      var q = $('search-input').value, nq = normalize(q);
-      if (!nq) { this.focusCats(); return; }
-      // Baixo vai direto aos resultados, sem confirmar uma categoria/limpar a busca.
-      // Se o catálogo ainda estiver carregando, setGrid conclui o foco ao chegar.
-      this.pendingGridFocus = true;
-      if (nq !== this.searchQ) { this.runSearch(q); return; }
-      if (this.searchLoading) return;
-      this.pendingGridFocus = false;
-      this.focusGrid();
-    },
     runSearch: function (q) {
-      var self = this, nq = normalize(q), sec = this.section;
-      if (nq === this.searchQ && (this.searchLoading || this.grid.items.length)) return;
-      var seq = ++this.searchSeq;
+      var self = this, seq = ++this.searchSeq, nq = normalize(q), sec = this.section;
+      if (nq === this.searchQ && this.grid.items.length) return;
       this.searchQ = nq;
-      this.searchLoading = !!nq;
       if (!nq) { this.loadItems(false); return; }
-      this.grid.setItems([], this.modeFor('__search'));
       if (this.cancel) this.cancel.cancel();
       this.loadSeq++;
       var src;
       if (sec === 'fav') src = Promise.resolve(Store.favItems('all'));
-      else if (this.topCategories()) {
-        var category = this.cats[this.catIdx];
-        if (!category) { this.searchLoading = false; this.pendingGridFocus = false; return; }
-        if (category.id === '__continue') src = Promise.resolve(Store.continueItems(sec));
-        else { this.showState('loading', 'Buscando nesta categoria…'); src = Catalog.items(sec, category.id); }
-      } else {
+      else {
         if (!Catalog.allMem[sec]) this.showState('loading', 'Preparando a busca (carrega o catálogo uma única vez)…');
         src = Catalog.all(sec);
       }
       src.then(function (all) {
         if (seq !== self.searchSeq || sec !== self.section) return;   // busca obsoleta: descarta
-        self.searchLoading = false;
         self.setGrid(searchList(all, nq), 'Busca: "' + q + '"', false, '__search');
       }, function (err) {
         if (seq !== self.searchSeq) return;
-        self.searchLoading = false;
-        self.pendingGridFocus = false;
         self.showState('error', errMsg(err), function () { self.runSearch(q); });
       });
     },
@@ -2053,9 +1917,9 @@
           }
           return false;
         case 'search':
-          if (code === KEY.DOWN) { this.focusSearchResults(); return true; }
-          if (code === KEY.RIGHT) { if (normalize($('search-input').value)) this.focusSearchResults(); else this.focusGrid(); return true; }
-          if (code === KEY.LEFT) { this.pendingGridFocus = false; this.focusNav(); return true; }
+          if (code === KEY.DOWN) { this.focusCats(); return true; }
+          if (code === KEY.RIGHT) { this.focusGrid(); return true; }
+          if (code === KEY.LEFT) { this.focusNav(); return true; }
           if (code === KEY.UP) return true;
           if (isBack(code)) {
             if ($('search-input').value) { this.clearSearch(); this.loadItems(false); return true; }
@@ -2064,14 +1928,6 @@
           return false;
         case 'cats':
           i = Focus.cur._ci;
-          if (this.topCategories()) {
-            if (code === KEY.LEFT) { if (i > 0) Focus.set(this.catEl(i - 1)); else this.focusNav(); return true; }
-            if (code === KEY.RIGHT) { if (i < this.cats.length - 1) Focus.set(this.catEl(i + 1)); return true; }
-            if (code === KEY.UP) { Focus.set($('search-input')); return true; }
-            if (code === KEY.DOWN) { Focus.cur._action(); return true; }
-            if (isBack(code)) return this.browseBack();
-            return false;
-          }
           if (code === KEY.UP) { if (i === 0) Focus.set($('search-input')); else Focus.set(this.catEl(i - 1)); return true; }
           if (code === KEY.DOWN) { if (i < this.cats.length - 1) Focus.set(this.catEl(i + 1)); return true; }
           if (code === KEY.RIGHT) { if (!this.focusGrid()) this.pendingGridFocus = true; return true; }
@@ -2080,9 +1936,8 @@
           return false;
         case 'grid':
           if (this.grid.onKey(code)) return true;
-          if (this.searchQ && (code === KEY.UP || isBack(code))) { Focus.set($('search-input')); return true; }
-          if (code === KEY.LEFT || isBack(code)) { if (this.topCategories() && code === KEY.LEFT) this.focusNav(); else this.focusCats(); return true; }
-          if (code === KEY.UP) { if (this.topCategories()) this.focusCats(); else Focus.set($('search-input')); return true; }
+          if (code === KEY.LEFT || isBack(code)) { this.focusCats(); return true; }
+          if (code === KEY.UP) { Focus.set($('search-input')); return true; }
           return true;
         case 'state':
           if (this.view === 'rows') {
@@ -2919,6 +2774,15 @@
   // =========================================================================
   // CONFIGURAÇÕES — conta IPTV, sincronização, cache
   // =========================================================================
+  function authErrMsg(err) {
+    var d = err && err.data, m = d && typeof d === 'object' ? str(d.error_description || d.msg || d.message || d.error) : '';
+    if (/invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
+    if (/email not confirmed/i.test(m)) return 'Confirme o e-mail antes de entrar (verifique sua caixa de entrada).';
+    if (/already registered|already exists/i.test(m)) return 'Este e-mail já tem conta. Use "Entrar".';
+    if (/password/i.test(m) && /least|short|weak/i.test(m)) return 'Senha fraca: use pelo menos 6 caracteres.';
+    if (m) return m;
+    return errMsg(err);
+  }
   var SYNC_LABELS = {off: 'Desligada', idle: 'Sincronizado', pending: 'Alterações pendentes', syncing: 'Sincronizando…',
     offline: 'Sem conexão — tentará de novo', error: 'Erro — tentará de novo', expired: 'Sessão expirada'};
 
@@ -2951,6 +2815,7 @@
     render: function (keepFocus) {
       var self = this, fid = keepFocus && Focus.cur && Focus.cur.getAttribute ? Focus.cur.getAttribute('data-fid') : null;
       var c = $('settings-content');
+      var keepEmail = $('s-email') ? $('s-email').value : '';
       c.innerHTML = '';
       c.appendChild(el('h1', 's-title', 'Configurações'));
 
@@ -2973,30 +2838,42 @@
       a.appendChild(ab);
       c.appendChild(a);
 
-      // --- Sincronização automática: nenhum login Supabase na TV.
+      // --- Sincronização
       var s = el('div', 's-card'); s.appendChild(el('h2', '', 'Sincronização entre TVs'));
-      s.appendChild(el('p', 's-text', 'Seus favoritos e progresso são vinculados à sua conta IPTV. Use o mesmo servidor, usuário e senha IPTV nas outras TVs.'));
-      this.row(s, 'Status', SYNC_LABELS[Sync.status] || Sync.status);
-      if (Sync.lastError) this.row(s, 'Detalhe', Sync.lastError);
-      this.row(s, 'ID de sincronização', Sync.session && Sync.session.user ? Sync.session.user.id : 'Conecte para obter o ID');
-      this.row(s, 'ID do catálogo', Xtream.sourceId || '—');
-      this.row(s, 'Pendências', String(Sync.pendingCount()));
-      this.row(s, 'Última sincronização', Sync.lastSync ? new Date(Sync.lastSync).toLocaleTimeString('pt-BR') : '—');
-      var sb = el('div', 's-btns');
-      this.btn(sb, 's-sync-now', Sync.active() ? 'Sincronizar agora' : 'Reconectar sincronização', true, function () {
-        if (self.busy) return;
-        self.busy = true; self.msg('Sincronizando…');
-        var epoch = Sync.epoch;
-        var task = Sync.active() ? Sync.flush().then(function () { if (Sync.current(epoch)) return Sync.pullAll(); }) : Sync.connectIptv();
-        task.then(function () {
-          self.busy = false;
-          if (!Sync.current(epoch)) return;
-          self.render(true);
-          if (Sync.lastError) self.msg(Sync.lastError, true);
-          else Toast.show(Sync.active() ? 'Sincronização atualizada' : 'Sincronização indisponível');
-        }, function () { self.busy = false; if (Sync.current(epoch)) { self.render(true); self.msg('Não foi possível sincronizar agora.', true); } });
-      });
-      s.appendChild(sb);
+      if (!Sync.configured()) {
+        s.appendChild(el('p', 's-text', 'O Supabase não está configurado. Preencha SUPABASE_URL e SUPABASE_ANON_KEY no início do app.js e gere o IPK novamente. Sem isso o app funciona normalmente, mas o progresso e os favoritos ficam só nesta TV.'));
+      } else if (!Sync.active()) {
+        s.appendChild(el('p', 's-text', (Sync.status === 'expired' ? 'Sua sessão expirou. ' : '') +
+          'Entre com a MESMA conta nas duas TVs para sincronizar progresso e favoritos. Esta conta é do Supabase, não do provedor IPTV.'));
+        var em = el('input', 's-input focusable'); em.id = 's-email'; em.type = 'text'; em.placeholder = 'E-mail';
+        em.setAttribute('data-fid', 's-email'); em.setAttribute('autocapitalize', 'off'); em.setAttribute('autocomplete', 'off'); em.value = keepEmail;
+        var pw = el('input', 's-input focusable'); pw.id = 's-pass'; pw.type = 'password'; pw.placeholder = 'Senha';
+        pw.setAttribute('data-fid', 's-pass');
+        em._onDone = function () { Focus.set(pw); };
+        pw._onDone = function () { Focus.set(self.el.querySelector('[data-fid="s-login"]')); self.doAuth(false); };
+        s.appendChild(em); s.appendChild(pw);
+        var sb = el('div', 's-btns');
+        this.btn(sb, 's-login', 'Entrar', true, function () { self.doAuth(false); });
+        this.btn(sb, 's-signup', 'Criar conta', false, function () { self.doAuth(true); });
+        s.appendChild(sb);
+      } else {
+        this.row(s, 'Conta', (Sync.session.user && Sync.session.user.email) || '—');
+        this.row(s, 'Status', SYNC_LABELS[Sync.status] || Sync.status);
+        if (Sync.lastError && (Sync.status === 'error' || Sync.status === 'offline')) this.row(s, 'Detalhe', Sync.lastError);
+        this.row(s, 'Pendências', String(Sync.pendingCount()));
+        this.row(s, 'Última sincronização', Sync.lastSync ? new Date(Sync.lastSync).toLocaleTimeString('pt-BR') : '—');
+        this.row(s, 'Esta TV', Sync.deviceName());
+        var sb2 = el('div', 's-btns');
+        this.btn(sb2, 's-sync-now', 'Sincronizar agora', true, function () {
+          self.msg('Sincronizando…');
+          Sync.flush().then(function () { return Sync.pullAll(); }).then(function () { self.msg(''); Toast.show('Sincronização concluída'); self.render(true); });
+        });
+        this.btn(sb2, 's-sync-out', 'Sair da sincronização', false, function () {
+          Modal.show({title: 'Desconectar a sincronização?', text: 'Os dados continuam salvos nesta TV e na nuvem.',
+            buttons: [{label: 'Desconectar', primary: true, action: function () { Sync.signOut(); self.render(false); }}, {label: 'Cancelar'}]});
+        });
+        s.appendChild(sb2);
+      }
       var sm = el('p', 's-msg'); sm.id = 's-msg'; s.appendChild(sm);
       c.appendChild(s);
 
@@ -3022,6 +2899,27 @@
       var e = fid ? this.el.querySelector('[data-fid="' + fid + '"]') : null;
       if (e && isFocusable(e)) Focus.set(e, {noScroll: true});
       else { c.scrollTop = 0; Focus.first(c); }
+    },
+    doAuth: function (signup) {
+      var self = this;
+      if (this.busy) return;
+      var email = str($('s-email').value).replace(/^\s+|\s+$/g, ''), pw = str($('s-pass').value);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { this.msg('Informe um e-mail válido.', true); Focus.set($('s-email')); return; }
+      if (pw.length < 6) { this.msg('A senha precisa ter pelo menos 6 caracteres.', true); Focus.set($('s-pass')); return; }
+      this.busy = true;
+      this.msg(signup ? 'Criando conta…' : 'Entrando…');
+      var p = signup ? Sync.signUp(email, pw) : Sync.signIn(email, pw).then(function () { return 'ok'; });
+      p.then(function (res) {
+        self.busy = false;
+        if (res === 'confirm') { self.msg('Conta criada. Confirme o e-mail enviado pelo Supabase e depois toque em "Entrar".'); return; }
+        Toast.show('Sincronização ativada');
+        self.render(false);
+        Bus.emit('data-changed');
+      }, function (err) {
+        self.busy = false;
+        Log.warn('Falha na autenticação do Supabase', err);
+        self.msg(authErrMsg(err), true);
+      });
     }
   };
 
@@ -3030,8 +2928,6 @@
   // =========================================================================
   function logoutIptv() {
     Store.flushNow();
-    Sync.signOut();
-    Sync.selectAccount(null);
     LS.del('iptv_creds');
     Xtream.setCreds(null);
     Xtream.userInfo = null;
@@ -3121,6 +3017,7 @@
     window.addEventListener('resize', applyScale);
     window.onerror = function (msg, src, line) { Log.error('Erro não tratado: ' + msg + ' (linha ' + line + ')'); };
 
+    Store.load();
     var creds = LS.get('iptv_creds', null);
     if (creds && creds.server && creds.username && creds.password) Xtream.setCreds(creds);
     Sync.init();
@@ -3144,7 +3041,7 @@
       }
     });
     window.addEventListener('beforeunload', function () { if (Player.active()) Player.saveProgress(false); Store.flushNow(); });
-    window.addEventListener('online', function () { if (Sync.active()) Sync.flush(); else Sync.connectIptv(); });
+    window.addEventListener('online', function () { Sync.flush(); });
 
     booting = false;
     $('boot').classList.add('hidden');
@@ -3155,7 +3052,10 @@
     } else {
       Screens.replace('login');
     }
-    if (Xtream.creds) Sync.connectIptv();
+    if (Sync.active()) {
+      Sync.registerDevice().then(null, function (e) { Log.warn('Registro do dispositivo', e); });
+      Sync.pullAll().then(function () { return Sync.flush(); });
+    }
     Log.info('Aura Player ' + APP_VERSION + ' iniciado');
   }
 

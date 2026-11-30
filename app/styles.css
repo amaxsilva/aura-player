@@ -396,36 +396,3 @@ html, body {
   background: rgba(14,18,27,0.97); color: #fff; font-size: 26px; box-shadow: 0 10px 40px rgba(0,0,0,0.6);
   border-left: 6px solid #3ee0c5;
 }
-
-
-/* Filmes e Séries: categorias superiores + grade. TV/Favoritos mantêm seu layout. */
-#browse-section-title { display: none; }
-.top-categories #browse-section-title {
-  display: block; position: absolute; left: 44px; top: 28px; margin: 0;
-  max-width: 1000px; font-size: 44px; line-height: 58px; color: #fff;
-}
-.top-categories #cat-col { left: 0; top: 0; width: 1810px; height: 180px; background: #07090e; }
-.top-categories .search-wrap { position: absolute; right: 50px; top: 24px; width: 520px; margin: 0; }
-.top-categories #search-input { height: 66px; font-size: 25px; }
-.top-categories .search-ico { top: 17px; }
-.top-categories #cat-list {
-  left: 24px; top: 106px; bottom: auto; width: 1760px; height: 74px;
-  margin: 0; padding: 6px 12px; white-space: nowrap; overflow: hidden;
-}
-.top-categories .cat-item {
-  display: inline-block; vertical-align: top; max-width: 380px;
-  height: 58px; margin: 0 6px; padding: 10px 24px; border-radius: 29px;
-  font-size: 25px; line-height: 38px; background: rgba(255,255,255,.055);
-}
-.top-categories .cat-name { display: inline-block; max-width: 280px; vertical-align: top; }
-.top-categories .cat-count { position: static; margin-left: 12px; font-size: 20px; vertical-align: top; }
-.top-categories .cat-item.selected { background: rgba(62,224,197,.16); color: #3ee0c5; }
-.top-categories .cat-item.focused { background: #eef1f7; color: #07090e; }
-.top-categories .cat-item.focused .cat-count { color: #4c5568; }
-.top-categories #grid-col { left: 0; top: 180px; width: 1810px; height: 900px; }
-.top-categories .grid-head { left: 44px; top: 10px; right: 50px; height: 55px; }
-.top-categories #grid-title { font-size: 32px; max-width: 1240px; }
-.top-categories #grid-count { font-size: 22px; }
-.top-categories .grid-hint { top: 7px; }
-.top-categories #grid { left: 24px; top: 65px; width: 1760px; height: 830px; }
-.top-categories #grid-state { left: 44px; top: 220px; right: 50px; }
