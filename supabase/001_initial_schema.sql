@@ -1,5 +1,5 @@
 -- =====================================================================
--- 001_initial_schema.sql  —  IPTV Premium (LG webOS)
+-- 001_initial_schema.sql  —  Aura Player (LG webOS)
 -- ---------------------------------------------------------------------
 -- Como usar: Supabase > SQL Editor > New query > colar tudo > Run.
 -- O script é idempotente: pode ser executado de novo sem apagar dados.
@@ -12,8 +12,8 @@
 --   * A chave anon/publishable vai no app; quem autoriza é o RLS.
 --   * A service_role NUNCA vai para a TV.
 --
--- Identificação de conteúdo (evita colisão entre servidores IPTV):
---   source_id    = hash(URL do servidor + usuário IPTV), gerado no app.
+-- Identificação de conteúdo (evita colisão entre provedores):
+--   source_id    = hash(URL do servidor + usuário do provedor), gerado no app.
 --                  Não contém senha nem URL.
 --   content_type = movie | episode | live (histórico)
 --                  movie | series  | live (favoritos)
