@@ -91,8 +91,12 @@ O `.ipk` gerado não deve ser versionado (já está no `.gitignore`).
 ## Backend Premium (Supabase)
 
 1. Crie um projeto Supabase **dedicado** para comercializar (o projeto
-   configurado hoje no `app.js` é o pessoal do dono; a chave no código é a
-   pública/publishable, quem autoriza é o RLS — nunca coloque `service_role` no app).
+   configurado hoje no `app.js` é o pessoal do dono, chamado internamente
+   "Pronto iptv" e hospedado em outra conta Supabase, separada da conta de
+   outros projetos dele; esse nome interno não aparece para o usuário nem
+   para a loja, mas para comercializar vale avaliar projeto dedicado e/ou
+   renomear a exibição interna. A chave no código é a pública/publishable,
+   quem autoriza é o RLS — nunca coloque `service_role` no app).
 2. Aplique manualmente, no SQL Editor: `supabase/001_initial_schema.sql` e
    depois `supabase/002_premium_entitlements.sql`. Nada é aplicado automaticamente.
 3. Conceda o Premium para você mesmo e gere códigos de ativação seguindo os
@@ -119,6 +123,15 @@ Resumo: conta Individual Seller no LG Seller Lounge, `.ipk` assinado pela LG
 no processo, QA com teste de conteúdo — por isso o posicionamento de player
 neutro, screenshots sem marcas de terceiros e lista de teste legal são
 essenciais. Não há garantia de aprovação para player genérico.
+
+## CI
+
+O workflow de CI (`.github/workflows/ci.yml`: `node --check`, validação do
+`appinfo.json` e `node tests/run.js`) está pronto, mas o conector GitHub
+usado para montar esta branch não tem permissão de *workflows* neste
+repositório (403 ao enviar o arquivo). Falta o dono adicionar esse arquivo
+manualmente ou conceder a permissão e reenviar. Os testes rodam localmente
+com `node tests/run.js`.
 
 ## Próximos passos conhecidos
 
