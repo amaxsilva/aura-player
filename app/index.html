@@ -9,18 +9,20 @@
 <body>
 <div id="app">
 
-  <!-- ===================== LOGIN IPTV ===================== -->
+  <!-- ===================== CONEXÃO COM O PROVEDOR ===================== -->
   <section id="screen-login" class="screen">
     <div class="login-aura"></div>
     <div class="login-left">
       <div class="brand big">aura<span>.</span></div>
       <p class="login-tag">Seus filmes, séries e canais em uma experiência feita para a TV.</p>
+      <p class="login-disclaimer">O Aura Player é um reprodutor neutro: não fornece conteúdo, listas nem assinaturas. Você conecta a fonte do seu próprio provedor licenciado e é responsável por ter direitos sobre ela.</p>
     </div>
     <div class="login-box">
       <h2 class="login-h">Conectar ao provedor</h2>
-      <p class="login-sub">Dados do seu painel IPTV (Xtream Codes)</p>
+      <p class="login-sub">Dados do painel do seu provedor</p>
+      <div id="login-profiles"></div>
       <label class="field"><span>URL do servidor</span>
-        <input id="login-server" class="focusable" data-fid="l-server" type="text" placeholder="http://servidor:porta" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <input id="login-server" class="focusable" data-fid="l-server" type="text" placeholder="servidor:porta ou https://servidor" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
       </label>
       <label class="field"><span>Usuário</span>
         <input id="login-user" class="focusable" data-fid="l-user" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
@@ -29,8 +31,9 @@
         <input id="login-pass" class="focusable" data-fid="l-pass" type="password" autocomplete="off">
       </label>
       <div class="login-actions">
-        <div id="login-btn" class="btn btn-primary focusable" data-fid="l-btn">Conectar</div>
+        <div id="login-btn" class="btn btn-primary focusable" data-fid="l-btn" role="button" aria-label="Conectar">Conectar</div>
       </div>
+      <p id="login-http-warn" class="status warn hidden">Atenção: este servidor usa HTTP sem criptografia. Usuário e senha trafegam sem proteção nesta rede. Prefira um endereço https:// do seu provedor, se houver.</p>
       <p id="login-status" class="status"></p>
     </div>
   </section>
@@ -40,30 +43,30 @@
     <nav id="sidebar" data-zone="nav">
       <div class="nav-logo"><span class="mark">a</span><span class="word">aura<b>.</b></span></div>
       <div class="nav-items">
-        <div class="nav-item focusable" data-section="search" data-fid="nav-search">
+        <div class="nav-item focusable" data-section="search" data-fid="nav-search" role="button" aria-label="Buscar">
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           <span class="lbl">Buscar</span>
         </div>
         <div class="nav-sep"></div>
-        <div class="nav-item focusable" data-section="movie" data-fid="nav-movie">
+        <div class="nav-item focusable" data-section="movie" data-fid="nav-movie" role="button" aria-label="Filmes">
           <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z M4 9h16 M8 5l2 4 M13 5l2 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
           <span class="lbl">Filmes</span>
         </div>
-        <div class="nav-item focusable" data-section="series" data-fid="nav-series">
+        <div class="nav-item focusable" data-section="series" data-fid="nav-series" role="button" aria-label="Séries">
           <svg viewBox="0 0 24 24"><path d="M3 7h18v12H3z M8 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
           <span class="lbl">Séries</span>
         </div>
-        <div class="nav-item focusable" data-section="live" data-fid="nav-live">
+        <div class="nav-item focusable" data-section="live" data-fid="nav-live" role="button" aria-label="TV ao vivo">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4 M16.2 7.8a6 6 0 0 1 0 8.4 M4.9 4.9a10 10 0 0 0 0 14.2 M19.1 4.9a10 10 0 0 1 0 14.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           <span class="lbl">TV ao vivo</span>
         </div>
-        <div class="nav-item focusable" data-section="fav" data-fid="nav-fav">
+        <div class="nav-item focusable" data-section="fav" data-fid="nav-fav" role="button" aria-label="Favoritos">
           <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
           <span class="lbl">Favoritos</span>
         </div>
       </div>
       <div class="nav-bottom">
-        <div class="nav-item focusable" data-section="settings" data-fid="nav-settings">
+        <div class="nav-item focusable" data-section="settings" data-fid="nav-settings" role="button" aria-label="Configurações">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           <span class="lbl">Configurações</span>
           <i id="sync-dot" class="sync-dot s-off"></i>
@@ -98,7 +101,7 @@
         <aside id="cat-col">
           <div class="search-wrap" data-zone="search">
             <svg class="search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            <input id="search-input" class="focusable" data-fid="search" type="text" placeholder="Buscar" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+            <input id="search-input" class="focusable" data-fid="search" type="text" placeholder="Buscar" aria-label="Buscar" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
           </div>
           <div id="cat-list" class="scroll-y" data-zone="cats"></div>
         </aside>
@@ -107,6 +110,7 @@
             <h2 id="grid-title"></h2>
             <span id="grid-count"></span>
             <span class="grid-hint"><b class="red">●</b> Minha lista</span>
+          <div id="grid-epg" class="grid-epg"></div>
           </header>
           <div id="grid" class="vgrid" data-zone="grid"></div>
           <div id="grid-state" class="grid-state hidden" data-zone="state">
@@ -131,6 +135,11 @@
     <div id="settings-content" class="scroll-y"></div>
   </section>
 
+  <!-- ===================== PRIVACIDADE ===================== -->
+  <section id="screen-privacy" class="screen">
+    <div id="privacy-content" class="scroll-y"></div>
+  </section>
+
   <!-- ===================== PLAYER ===================== -->
   <section id="screen-player" class="screen">
     <video id="video" preload="auto"></video>
@@ -138,7 +147,7 @@
 
     <div id="p-banner" class="p-banner hidden">
       <img id="p-banner-img" alt="">
-      <div><div id="p-banner-num"></div><div id="p-banner-name"></div></div>
+      <div><div id="p-banner-num"></div><div id="p-banner-name"></div><div id="p-banner-epg"></div></div>
     </div>
 
     <div id="p-osd" class="hidden">
