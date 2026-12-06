@@ -6,10 +6,11 @@
  * no servidor (supabase/003_admin_painel.sql).
  * NUNCA coloque aqui a chave service_role/secret.
  *
- * Ao trocar para um projeto Supabase dedicado, atualize os dois valores
- * aqui e também SUPABASE_URL/SUPABASE_ANON_KEY no app/app.js.
+ * Projeto Supabase dedicado "Aura Player" (banco novo montado em
+ * 2026-12-06). Se trocar de projeto, atualize os dois valores aqui e
+ * também SUPABASE_URL/SUPABASE_ANON_KEY no app/app.js.
  */
 window.AURA_CONFIG = {
-  SUPABASE_URL: 'https://bnflihuudcqjehhoxjcg.supabase.co',
-  SUPABASE_ANON_KEY: 'sb_publishable__HcflNHnHAf-XIpNZyLs_g_dO8sFaYx'
+  SUPABASE_URL: 'https://mispwjrqhqpplokokalr.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_7hE2Wl9yXvQFWGJ7IxUwZA_P-0TSV58'
 };

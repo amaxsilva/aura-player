@@ -29,12 +29,12 @@
   var CONFIG = {
     // Plano Premium (sincronização). O plano Local (grátis) não usa isto:
     // sem conta Premium ativa, nenhum dado sai da TV para o Supabase.
-    // ATENÇÃO: o projeto abaixo é o pessoal do dono. Para comercializar,
-    // crie um projeto Supabase dedicado e troque URL/chave antes de vender.
+    // Projeto Supabase dedicado "Aura Player" (banco novo, montado em
+    // 2026-12-06 com SQL 001+002+003; o banco antigo não foi tocado).
     // Supabase > Project Settings > API. Deixe vazio para usar só localmente.
-    SUPABASE_URL: 'https://bnflihuudcqjehhoxjcg.supabase.co',
+    SUPABASE_URL: 'https://mispwjrqhqpplokokalr.supabase.co',
     // Chave pública "anon" (ou "publishable"). NUNCA coloque a service_role aqui.
-    SUPABASE_ANON_KEY: 'sb_publishable__HcflNHnHAf-XIpNZyLs_g_dO8sFaYx',
+    SUPABASE_ANON_KEY: 'sb_publishable_7hE2Wl9yXvQFWGJ7IxUwZA_P-0TSV58',
 
     REQUEST_TIMEOUT_MS: 25000,
     CATALOG_TTL_MS: 6 * 60 * 60 * 1000,      // validade do cache de categorias

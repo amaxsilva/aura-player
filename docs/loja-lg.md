@@ -94,7 +94,9 @@ Considere perguntar antes no 1:1 Q&A do Seller Lounge.
 - [ ] Lista/conta de teste legal para o QA preparada
 - [ ] UX Scenario e Self Checklist atuais preenchidos com testes reais
 - [ ] Descrição neutra + disclaimer, países, classificação, suporte
-- [ ] Backend Premium: projeto Supabase dedicado, SQL 001+002+003 aplicados,
-      dono como admin e com Premium concedido, site/painel publicado na Vercel,
-      URL/chave trocadas no app e em `site/config.js`
+- [x] Backend Premium: projeto Supabase dedicado "Aura Player" criado,
+      SQL 001+002+003 aplicados (2026-12-06, tabelas verificadas; banco
+      antigo não tocado) e URL/chave novas no app e em `site/config.js`
+- [ ] Conta Aura do dono criada, dono inserido em `public.admins` e com
+      Premium concedido; site/painel publicado na Vercel
 - [ ] Decisão de monetização validada contra as regras de billing da LG

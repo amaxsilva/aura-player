@@ -64,7 +64,7 @@ para rodar bem também em TVs mais fracas (webOS 3.x+).
 ```
 app/            aplicativo webOS (index.html, styles.css, app.js, appinfo.json, ícones)
 site/           site estático: página inicial, privacidade pública e painel do dono
-supabase/       SQL do backend Premium (001 base, 002 entitlements, 003 painel) — aplicar manualmente
+supabase/       SQL do backend Premium (001 base, 002 entitlements, 003 painel) — já aplicados no banco novo
 docs/           política de privacidade (cópia) e guia da loja LG (docs/loja-lg.md)
 tests/          testes unitários (Node, sem dependências)
 ```
@@ -105,28 +105,31 @@ O `.ipk` gerado não deve ser versionado (já está no `.gitignore`).
 
 ## Backend Premium (Supabase) e painel do dono
 
-> **Nada disto foi aplicado ou publicado ainda.** Os SQL são arquivos para
-> rodar manualmente e o site em `site/` ainda não está hospedado.
+> **Banco novo já montado (2026-12-06).** Foi criado um projeto Supabase
+> dedicado chamado "Aura Player"
+> (`https://mispwjrqhqpplokokalr.supabase.co`, organização do Conta Certa,
+> região São Paulo) e os SQL `001` + `002` + `003` foram aplicados nele,
+> nesta ordem, com as tabelas verificadas (`profiles`, `devices`,
+> `watch_history`, `favorites`, `subscriptions`, `activation_codes`,
+> `activation_attempts`, `admins`, `payments_manual`). O banco antigo do
+> dono não foi tocado. O app (`app/app.js`) e o painel (`site/config.js`)
+> já apontam para esse projeto novo, com a chave pública/publishable —
+> quem autoriza é o RLS; nunca coloque `service_role` no app nem no site.
+> O site em `site/` ainda não está hospedado.
 
-1. Escolha o projeto Supabase. O configurado hoje no `app.js`/`site/config.js`
-   é o pessoal do dono, chamado internamente "Pronto iptv" e hospedado em
-   outra conta Supabase, separada da conta de outros projetos dele; esse nome
-   interno não aparece para o usuário nem para a loja, mas para comercializar
-   vale avaliar projeto dedicado e/ou renomear a exibição interna. A chave no
-   código é a pública/publishable, quem autoriza é o RLS — nunca coloque
-   `service_role` no app nem no site.
-2. Aplique manualmente, no SQL Editor, nesta ordem:
-   `supabase/001_initial_schema.sql`, `supabase/002_premium_entitlements.sql`
-   e `supabase/003_admin_painel.sql`. Nada é aplicado automaticamente.
-   Atenção: ao aplicar o 002, quem sincronizava perde a sincronização até
-   receber Premium (inclusive o dono).
-3. Crie a sua conta Aura Premium (no app da TV, em Configurações) com o seu
-   e-mail. Depois torne-se admin uma única vez com o exemplo comentado no
-   fim do `003_admin_painel.sql` (insert em `public.admins` pelo seu e-mail).
-4. Publique o site (abaixo) e entre no painel com essa conta para ativar o
-   seu Premium e o dos clientes pelo e-mail, sempre por 12 meses.
-5. Se trocar de projeto Supabase, atualize `SUPABASE_URL`/`SUPABASE_ANON_KEY`
-   no início do `app.js` **e** em `site/config.js` antes de distribuir/vender.
+Falta para funcionar de ponta a ponta:
+
+1. Criar a conta Aura Premium do dono (no app da TV, em Configurações)
+   com o e-mail dele.
+2. Inserir o dono em `public.admins` uma única vez, com o exemplo
+   comentado no fim do `003_admin_painel.sql` (insert pelo e-mail).
+3. Publicar o site (abaixo) e entrar no painel com essa conta para ativar
+   o Premium do dono e o dos clientes pelo e-mail, sempre por 12 meses.
+4. Testar na TV real.
+
+Se um dia trocar de projeto Supabase, reaplique os SQL 001+002+003 no
+projeto novo e atualize `SUPABASE_URL`/`SUPABASE_ANON_KEY` no início do
+`app.js` **e** em `site/config.js` antes de distribuir/vender.
 
 ### Onde o painel fica hospedado
 
