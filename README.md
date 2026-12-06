@@ -15,21 +15,33 @@ para rodar bem também em TVs mais fracas (webOS 3.x+).
 | | Local (grátis) | Premium (pago) |
 |---|---|---|
 | Reprodução, favoritos, progresso | ✅ nesta TV | ✅ |
-| Conta necessária | Não | Sim (conta Aura) |
+| Conta necessária | Não | Sim (Conta Aura Premium, opcional) |
 | Sincronização entre TVs | Não — nada sai da TV | Sim — progresso e favoritos |
-| Ativação | — | Código de ativação do responsável |
+| Ativação | — | Responsável ativa pelo e-mail no painel (12 meses) ou código |
 
 - O plano **Local é o padrão** e funciona 100% sem conta e sem rede para a nuvem.
 - O **Premium** só sincroniza com assinatura ativa **verificada no servidor**
   (Supabase: RPC `my_entitlement` + RLS exigindo entitlement nas tabelas de sync).
   Sem assinatura ativa, o app volta ao Local sem apagar nada; ao ativar, os
   dados que estão na TV sobem para a nuvem.
-- **A cobrança ainda não está integrada** (sem Pix/checkout/webOS Pay). A
-  ativação é por código de uso único gerado pelo responsável
+- **A cobrança ainda não está integrada** (sem Pix/checkout/webOS Pay). O
+  caminho principal é o **painel do dono** (`site/admin.html`): o cliente
+  paga por fora, informa o e-mail da Conta Aura Premium e o responsável
+  clica em ativar por 12 meses (se já ativo, soma 12 meses; sem renovação,
+  volta ao Local). Código de ativação de uso único continua como reserva
   (ver `supabase/002_premium_entitlements.sql`). Na loja da LG, qualquer
   cobrança precisa seguir as regras de billing da LG — valide os termos
-  vigentes no Seller Lounge antes de vender por lá; não use código de
-  ativação para contornar o billing da loja.
+  vigentes no Seller Lounge antes de vender por lá; não use ativação
+  manual para contornar o billing da loja.
+
+### Duas contas diferentes (não confundir)
+
+1. **Meu serviço** — URL, usuário e senha fornecidos por quem vende o
+   serviço. O app conecta direto no servidor do vendedor; esses dados
+   ficam **só na TV** e nunca vão para o banco do Aura Player.
+2. **Conta Aura Premium (opcional)** — e-mail e senha criados no app, só
+   para sincronizar favoritos e progresso no Premium. É esse e-mail que o
+   responsável usa no painel para ativar os 12 meses.
 
 ## Funcionalidades
 
@@ -37,21 +49,23 @@ para rodar bem também em TVs mais fracas (webOS 3.x+).
 - TV ao vivo em grade com categorias, EPG agora/a seguir (quando o painel oferece),
   zapping com CH+/CH−, setas e teclas numéricas
 - Busca global (filmes, séries e canais) e busca por seção, sem acentos
-- Vários provedores salvos na TV, troca rápida em Configurações
+- Vários serviços salvos na TV ("Conectar meu serviço"), troca rápida em Configurações
 - Controle parental com PIN local e ocultação de categorias adultas
 - Player com retomada, próximo episódio com contagem, seek acumulado,
   faixas de áudio/legenda quando a TV expõe, recuperação automática de falhas
 - Aviso quando o servidor do provedor usa HTTP sem criptografia;
   sem esquema informado, o app tenta HTTPS antes de cair para HTTP
 - Política de privacidade dentro do app (Configurações → Privacidade)
-  e versão pública em `docs/privacidade.html`
+  e versão pública em `site/privacidade.html` (cópia em `docs/privacidade.html`)
+- Painel do dono para gerenciar clientes Premium (`site/admin.html`)
 
 ## Estrutura
 
 ```
 app/            aplicativo webOS (index.html, styles.css, app.js, appinfo.json, ícones)
-supabase/       SQL do backend Premium (001 base, 002 entitlements) — aplicar manualmente
-docs/           política de privacidade pública e guia da loja LG (docs/loja-lg.md)
+site/           site estático: página inicial, privacidade pública e painel do dono
+supabase/       SQL do backend Premium (001 base, 002 entitlements, 003 painel) — aplicar manualmente
+docs/           política de privacidade (cópia) e guia da loja LG (docs/loja-lg.md)
 tests/          testes unitários (Node, sem dependências)
 ```
 
@@ -67,6 +81,7 @@ Sem TV (só sintaxe e lógica pura):
 
 ```sh
 node --check app/app.js
+node --check site/admin.js && node --check site/admin-core.js && node --check site/config.js
 node tests/run.js
 ```
 
@@ -88,30 +103,57 @@ ares-launch --device <sua-tv> com.amaxsilva.aura.player
 
 O `.ipk` gerado não deve ser versionado (já está no `.gitignore`).
 
-## Backend Premium (Supabase)
+## Backend Premium (Supabase) e painel do dono
 
-1. Crie um projeto Supabase **dedicado** para comercializar (o projeto
-   configurado hoje no `app.js` é o pessoal do dono, chamado internamente
-   "Pronto iptv" e hospedado em outra conta Supabase, separada da conta de
-   outros projetos dele; esse nome interno não aparece para o usuário nem
-   para a loja, mas para comercializar vale avaliar projeto dedicado e/ou
-   renomear a exibição interna. A chave no código é a pública/publishable,
-   quem autoriza é o RLS — nunca coloque `service_role` no app).
-2. Aplique manualmente, no SQL Editor: `supabase/001_initial_schema.sql` e
-   depois `supabase/002_premium_entitlements.sql`. Nada é aplicado automaticamente.
-3. Conceda o Premium para você mesmo e gere códigos de ativação seguindo os
-   exemplos no fim do arquivo 002.
-4. Troque `SUPABASE_URL` e `SUPABASE_ANON_KEY` no início do `app.js` pelos do
-   projeto dedicado antes de distribuir/vender.
+> **Nada disto foi aplicado ou publicado ainda.** Os SQL são arquivos para
+> rodar manualmente e o site em `site/` ainda não está hospedado.
+
+1. Escolha o projeto Supabase. O configurado hoje no `app.js`/`site/config.js`
+   é o pessoal do dono, chamado internamente "Pronto iptv" e hospedado em
+   outra conta Supabase, separada da conta de outros projetos dele; esse nome
+   interno não aparece para o usuário nem para a loja, mas para comercializar
+   vale avaliar projeto dedicado e/ou renomear a exibição interna. A chave no
+   código é a pública/publishable, quem autoriza é o RLS — nunca coloque
+   `service_role` no app nem no site.
+2. Aplique manualmente, no SQL Editor, nesta ordem:
+   `supabase/001_initial_schema.sql`, `supabase/002_premium_entitlements.sql`
+   e `supabase/003_admin_painel.sql`. Nada é aplicado automaticamente.
+   Atenção: ao aplicar o 002, quem sincronizava perde a sincronização até
+   receber Premium (inclusive o dono).
+3. Crie a sua conta Aura Premium (no app da TV, em Configurações) com o seu
+   e-mail. Depois torne-se admin uma única vez com o exemplo comentado no
+   fim do `003_admin_painel.sql` (insert em `public.admins` pelo seu e-mail).
+4. Publique o site (abaixo) e entre no painel com essa conta para ativar o
+   seu Premium e o dos clientes pelo e-mail, sempre por 12 meses.
+5. Se trocar de projeto Supabase, atualize `SUPABASE_URL`/`SUPABASE_ANON_KEY`
+   no início do `app.js` **e** em `site/config.js` antes de distribuir/vender.
+
+### Onde o painel fica hospedado
+
+Recomendado: **Vercel (plano gratuito)**, um projeto novo (ex.: `aura-player`)
+importando este repositório com **Root Directory = `site/`**, sem build.
+O mesmo site serve a página inicial, a política de privacidade pública
+(`privacidade.html`, URL para a ficha da loja LG) e o painel
+(`admin.html`). Domínio próprio é opcional e pode entrar depois.
+
+A página do painel pode ser pública sem problema: ela não guarda segredo
+(a chave em `site/config.js` é a publishable) e a segurança está no
+**login + checagem de admin no banco** — toda função `admin_*` confere no
+servidor se o usuário logado está em `public.admins`; quem não é admin é
+recusado pelo banco, mesmo conhecendo o endereço. O painel lista clientes
+com busca por e-mail, plano, vencimento e dias restantes (destaque para
+vencendo em até 30 dias e vencidos), ativa/renova por 12 meses, cancela e
+registra valor pago/observação no histórico manual.
 
 ## Privacidade
 
-Resumo: no Local, tudo fica na TV (provedores salvos com credenciais do
-provedor, progresso, favoritos, PIN). No Premium, sincronizam e-mail da conta,
+Resumo: no Local, tudo fica na TV (serviços salvos com as credenciais do
+serviço, progresso, favoritos, PIN). No Premium, sincronizam e-mail da conta,
 progresso, favoritos e um identificador aleatório da TV — nunca a senha do
-provedor de conteúdo. Detalhes em `docs/privacidade.html` e dentro do app.
+serviço. O responsável pode registrar manualmente data/valor/observação do
+pagamento Premium. Detalhes em `site/privacidade.html` e dentro do app.
 
-As credenciais do provedor ficam no armazenamento local da TV
+As credenciais do serviço ficam no armazenamento local da TV
 (`localStorage`), que **não é um cofre**: quem tem acesso físico ou de
 desenvolvedor à TV pode lê-las. O PIN parental é um dissuasor doméstico,
 não segurança forte.

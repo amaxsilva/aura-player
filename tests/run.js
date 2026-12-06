@@ -92,4 +92,38 @@ t('app.js sem sintaxe moderna (ES5) e sem o id antigo', function () {
   assert.ok(src.toLowerCase().indexOf('iptv') < 0, 'termo antigo encontrado');
 });
 
+var adminCore = require(path.join(__dirname, '..', 'site', 'admin-core.js'));
+var DAY = 86400000, NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
+t('painel: dias restantes e status do cliente', function () {
+  assert.strictEqual(adminCore.daysRemaining(new Date(NOW + 10 * DAY).toISOString(), NOW), 10);
+  assert.strictEqual(adminCore.daysRemaining(new Date(NOW - 3 * DAY).toISOString(), NOW), -3);
+  assert.strictEqual(adminCore.daysRemaining(null, NOW), null);
+  assert.strictEqual(adminCore.customerStatus({premium_active: true, expires_at: new Date(NOW + 200 * DAY).toISOString()}, NOW).key, 'premium');
+  assert.strictEqual(adminCore.customerStatus({premium_active: true, expires_at: new Date(NOW + 30 * DAY).toISOString()}, NOW).key, 'vencendo');
+  assert.strictEqual(adminCore.customerStatus({premium_active: true, expires_at: null}, NOW).key, 'premium');
+  assert.strictEqual(adminCore.customerStatus({premium_active: false, sub_status: 'active', expires_at: new Date(NOW - DAY).toISOString()}, NOW).key, 'vencido');
+  assert.strictEqual(adminCore.customerStatus({premium_active: false, sub_status: 'canceled', expires_at: new Date(NOW + 90 * DAY).toISOString()}, NOW).key, 'cancelado');
+  assert.strictEqual(adminCore.customerStatus({premium_active: false, sub_status: null, expires_at: null}, NOW).key, 'local');
+});
+t('painel: valor pago manual (parse e formato)', function () {
+  assert.strictEqual(adminCore.parseAmount('49,90'), 49.9);
+  assert.strictEqual(adminCore.parseAmount('R$ 1.234,56'), 1234.56);
+  assert.strictEqual(adminCore.parseAmount('49.90'), 49.9);
+  assert.strictEqual(adminCore.parseAmount(''), null);
+  assert.strictEqual(adminCore.parseAmount('abc'), null);
+  assert.strictEqual(adminCore.formatBRL(1234.5), 'R$ 1.234,50');
+  assert.strictEqual(adminCore.formatBRL(null), '—');
+});
+t('site sem segredo e sem termo antigo na UI nova', function () {
+  var files = ['index.html', 'admin.html', 'admin.js', 'admin-core.js', 'config.js', 'privacidade.html'];
+  files.forEach(function (f) {
+    var src = fs.readFileSync(path.join(__dirname, '..', 'site', f), 'utf8');
+    assert.ok(src.indexOf('service_role') < 0 || /nunca|NUNCA/.test(src), f + ': service_role citado sem aviso');
+    assert.ok(!/sb_secret_|service_role['"]?\s*[:=]\s*['"][A-Za-z0-9]/.test(src), f + ': segredo encontrado');
+    assert.ok(src.toLowerCase().indexOf('iptv') < 0, f + ': termo antigo encontrado');
+  });
+  var cfg = fs.readFileSync(path.join(__dirname, '..', 'site', 'config.js'), 'utf8');
+  assert.ok(cfg.indexOf('sb_publishable_') >= 0, 'config.js sem chave publishable');
+});
+
 console.log('\n' + passed + ' testes passaram.');

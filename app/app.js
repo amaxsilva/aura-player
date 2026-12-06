@@ -337,11 +337,11 @@
     validServer: function (s) { return /^https?:\/\/[^\/\s:]+(:\d{1,5})?(\/.*)?$/i.test(s); },
     call: function (params, cancel, creds) {
       var c = creds || this.creds;
-      if (!c) return Promise.reject(makeErr('auth', 'Sem provedor conectado.'));
+      if (!c) return Promise.reject(makeErr('auth', 'Sem serviço conectado.'));
       var url = c.server + '/player_api.php?username=' + encodeURIComponent(c.username) + '&password=' + encodeURIComponent(c.password);
       for (var k in params) { if (params.hasOwnProperty(k)) url += '&' + k + '=' + encodeURIComponent(params[k]); }
       return request({url: url, cancel: cancel}).then(function (d) {
-        if (d === null || typeof d === 'string') throw makeErr('bad_response', 'Resposta inválida do servidor do provedor.');
+        if (d === null || typeof d === 'string') throw makeErr('bad_response', 'Resposta inválida do servidor do serviço.');
         return d;
       });
     },
@@ -353,7 +353,7 @@
         var st = str(ui.status || 'Active');
         if (st.toLowerCase() !== 'active') {
           var map = {expired: 'expirada', banned: 'bloqueada', disabled: 'desativada'};
-          throw makeErr('account', 'Conta do provedor ' + (map[st.toLowerCase()] || st) + '.');
+          throw makeErr('account', 'Conta do serviço ' + (map[st.toLowerCase()] || st) + '.');
         }
         return ui;
       }, function (err) {
@@ -418,7 +418,7 @@
       var l = this.list(), i = findIndex(l, function (x) {
         return x.server === creds.server && x.username === creds.username;
       });
-      var rec = {id: i >= 0 ? l[i].id : uuid(), name: name || (i >= 0 ? l[i].name : 'Provedor ' + (l.length + 1)),
+      var rec = {id: i >= 0 ? l[i].id : uuid(), name: name || (i >= 0 ? l[i].name : 'Serviço ' + (l.length + 1)),
         server: creds.server, username: creds.username, password: creds.password, lastUsed: Date.now()};
       if (i >= 0) l[i] = rec; else l.push(rec);
       this.save(l);
@@ -433,7 +433,7 @@
     ensureFromCreds: function (creds) {
       if (!creds) return;
       var l = this.list();
-      if (!l.length) this.upsert(creds, 'Meu provedor');
+      if (!l.length) this.upsert(creds, 'Meu serviço');
     }
   };
 
@@ -1462,7 +1462,7 @@
       box.innerHTML = '';
       var list = Profiles.list();
       if (!list.length) return;
-      box.appendChild(el('p', 'login-profiles-h', 'Provedores salvos nesta TV'));
+      box.appendChild(el('p', 'login-profiles-h', 'Serviços salvos nesta TV'));
       for (var i = 0; i < list.length; i++) {
         (function (prof) {
           var b = el('div', 'btn focusable login-profile', prof.name + ' · ' + hostOf(prof.server));
@@ -1726,7 +1726,7 @@
             count: Catalog.getCount(sec, cats[i].id), items: null, state: 'idle', focus: 0, el: null});
         }
         self.rows = rows;
-        if (!rows.length) { self.rowsState('empty', 'O provedor não retornou categorias para ' + self.TITLES[sec].toLowerCase() + '.'); return; }
+        if (!rows.length) { self.rowsState('empty', 'O serviço não retornou categorias para ' + self.TITLES[sec].toLowerCase() + '.'); return; }
         self.renderRows();
         if (focusAfter) { var z = self.zoneOf(Focus.cur); if (!z || z === 'nav' || z === 'state') self.focusRowCard(); }
         else self.updateHero(self.rows[0], 0);
@@ -2531,7 +2531,7 @@
         this.season = t ? t.ep.season : i.seasons[0];
         this.renderSeasons();
         this.renderEpisodes();
-        if (!i.flat.length) eps.appendChild(el('p', 'd-empty', 'O provedor não retornou episódios para esta série.'));
+        if (!i.flat.length) eps.appendChild(el('p', 'd-empty', 'O serviço não retornou episódios para esta série.'));
       }
       this.renderActions();
       Focus.set(this.primaryBtn() || this.byFid('d-fav'));
@@ -3313,30 +3313,30 @@
       this.row(plan, 'Plano atual', Sync.planLabel());
       plan.appendChild(el('p', 's-text',
         'Local (grátis): tudo funciona nesta TV e nada é enviado para a nuvem. ' +
-        'Premium (pago): progresso e favoritos sincronizam entre as suas TVs pela sua conta Aura. ' +
-        'A cobrança ainda não está integrada ao app: a ativação é feita com um código fornecido pelo responsável. ' +
+        'Premium (pago, 12 meses): progresso e favoritos sincronizam entre as suas TVs pela sua Conta Aura Premium. ' +
+        'A ativação é feita pelo responsável no e-mail da sua Conta Aura Premium (ou com código de ativação). ' +
         'Na loja da LG, qualquer cobrança seguirá as regras de billing da LG.'));
       if (Sync.isPremium()) {
         var exp = Sync.entitlement && Sync.entitlement.expires_at;
         this.row(plan, 'Premium até', exp ? new Date(toMs(exp)).toLocaleDateString('pt-BR') : 'sem data de expiração');
       } else if (Sync.hasSession()) {
-        plan.appendChild(el('p', 's-text', 'Sua conta ainda não tem Premium ativo. Informe o código de ativação:'));
+        plan.appendChild(el('p', 's-text', 'Sua Conta Aura Premium ainda não tem Premium ativo. Peça a ativação ao responsável informando o e-mail da conta, ou informe um código de ativação:'));
         var codeIn = this.input(plan, 's-code', 'text', 'Código de ativação');
         var codeBtns = el('div', 's-btns');
         this.btn(codeBtns, 's-redeem', 'Ativar Premium', true, function () { self.doRedeem(codeIn.value); });
         plan.appendChild(codeBtns);
       } else {
-        plan.appendChild(el('p', 's-text', 'Para ativar o Premium, crie ou acesse sua conta Aura abaixo e informe o código de ativação.'));
+        plan.appendChild(el('p', 's-text', 'Para ativar o Premium, crie ou acesse sua Conta Aura Premium (opcional) abaixo e peça a ativação ao responsável informando o e-mail da conta.'));
       }
       c.appendChild(plan);
 
       // --- Conta Aura (Premium)
-      var s = el('div', 's-card'); s.appendChild(el('h2', '', 'Conta Aura (Premium)'));
+      var s = el('div', 's-card'); s.appendChild(el('h2', '', 'Conta Aura Premium (opcional)'));
       if (!Sync.configured()) {
         s.appendChild(el('p', 's-text', 'A sincronização Premium não está configurada neste pacote. O plano Local funciona normalmente, com os dados só nesta TV.'));
       } else if (!Sync.hasSession()) {
         s.appendChild(el('p', 's-text', (Sync.status === 'expired' ? 'Sua sessão expirou. ' : '') +
-          'Use a MESMA conta nas suas TVs. Esta conta é do Aura Player, não do seu provedor de conteúdo.'));
+          'E-mail e senha criados aqui no app, só para sincronizar favoritos e progresso. Use a MESMA conta nas suas TVs. Não é a conta do seu serviço: URL, usuário e senha do serviço ficam só nesta TV.'));
         var em = this.input(s, 's-email', 'text', 'E-mail', keepEmail);
         var pw = this.input(s, 's-pass', 'password', 'Senha');
         em._onDone = function () { Focus.set(pw); };
@@ -3365,11 +3365,11 @@
           });
         }
         this.btn(sb2, 's-sync-out', 'Sair da conta', false, function () {
-          Modal.show({title: 'Sair da conta Aura?', text: 'Os dados continuam salvos nesta TV. Sem Premium ativo, nada é enviado para a nuvem.',
+          Modal.show({title: 'Sair da Conta Aura Premium?', text: 'Os dados continuam salvos nesta TV. Sem Premium ativo, nada é enviado para a nuvem.',
             buttons: [{label: 'Sair', primary: true, action: function () { Sync.signOut(); self.render(false); }}, {label: 'Cancelar'}]});
         });
         this.btn(sb2, 's-delete-account', 'Excluir minha conta', false, function () {
-          Modal.show({title: 'Excluir a conta Aura?', text: 'Isso apaga sua conta e os dados sincronizados na nuvem. Os dados desta TV permanecem. Esta ação não pode ser desfeita.',
+          Modal.show({title: 'Excluir a Conta Aura Premium?', text: 'Isso apaga sua conta e os dados sincronizados na nuvem. Os dados desta TV permanecem. Esta ação não pode ser desfeita.',
             buttons: [{label: 'Excluir conta', primary: true, action: function () { self.doDeleteAccount(); }}, {label: 'Cancelar'}]});
         });
         s.appendChild(sb2);
@@ -3378,7 +3378,7 @@
       c.appendChild(s);
 
       // --- Provedores salvos
-      var a = el('div', 's-card'); a.appendChild(el('h2', '', 'Provedor de conteúdo'));
+      var a = el('div', 's-card'); a.appendChild(el('h2', '', 'Meu serviço'));
       var cr = Xtream.creds, ui = Xtream.userInfo || {};
       if (cr) {
         this.row(a, 'Servidor', hostOf(cr.server));
@@ -3393,7 +3393,7 @@
       }
       var profiles = Profiles.list();
       if (profiles.length) {
-        a.appendChild(el('p', 's-text', 'Provedores salvos nesta TV:'));
+        a.appendChild(el('p', 's-text', 'Serviços salvos nesta TV:'));
         for (var i = 0; i < profiles.length; i++) {
           (function (prof) {
             var row = el('div', 's-btns');
@@ -3402,7 +3402,7 @@
               if (!active) switchProfile(prof);
             });
             self.btn(row, 's-prof-del-' + prof.id, 'Excluir', false, function () {
-              Modal.show({title: 'Excluir provedor salvo?', text: prof.name + ' será removido desta TV. Progresso e favoritos ficam guardados.',
+              Modal.show({title: 'Excluir serviço salvo?', text: prof.name + ' será removido desta TV. Progresso e favoritos ficam guardados.',
                 buttons: [{label: 'Excluir', primary: true, action: function () {
                   var wasActive = cr && prof.server === cr.server && prof.username === cr.username;
                   Profiles.remove(prof.id);
@@ -3415,8 +3415,8 @@
         }
       }
       var ab = el('div', 's-btns');
-      this.btn(ab, 's-provider-out', 'Adicionar / trocar provedor', false, function () {
-        Modal.show({title: 'Trocar de provedor?', text: 'Você voltará para a tela de conexão. Provedores salvos, progresso e favoritos ficam guardados nesta TV.',
+      this.btn(ab, 's-provider-out', 'Adicionar / trocar serviço', false, function () {
+        Modal.show({title: 'Trocar de serviço?', text: 'Você voltará para a tela Conectar meu serviço. Serviços salvos, progresso e favoritos ficam guardados nesta TV.',
           buttons: [{label: 'Ir para conexão', primary: true, action: logoutProvider}, {label: 'Cancelar'}]});
       });
       a.appendChild(ab);
@@ -3425,7 +3425,7 @@
       // --- Controle parental
       var pc = el('div', 's-card'); pc.appendChild(el('h2', '', 'Controle parental'));
       if (!Parental.hasPin()) {
-        pc.appendChild(el('p', 's-text', 'Defina um PIN para ocultar categorias adultas do provedor. O PIN fica só nesta TV.'));
+        pc.appendChild(el('p', 's-text', 'Defina um PIN para ocultar categorias adultas do serviço. O PIN fica só nesta TV.'));
         var pinNew = this.input(pc, 's-pin-new', 'password', 'Novo PIN (4 a 8 dígitos)');
         var pinBtns = el('div', 's-btns');
         this.btn(pinBtns, 's-pin-set', 'Definir PIN', true, function () { self.doSetPin(pinNew.value); });
@@ -3463,7 +3463,7 @@
 
       // --- Armazenamento
       var st = el('div', 's-card'); st.appendChild(el('h2', '', 'Armazenamento'));
-      st.appendChild(el('p', 's-text', 'O catálogo fica em cache por até 6 horas. Limpe se o provedor adicionou categorias novas.'));
+      st.appendChild(el('p', 's-text', 'O catálogo fica em cache por até 6 horas. Limpe se o serviço adicionou categorias novas.'));
       var stb = el('div', 's-btns');
       this.btn(stb, 's-cache', 'Limpar cache do catálogo', false, function () {
         Catalog.clearPersisted(); Catalog.reset();
@@ -3477,7 +3477,7 @@
       var pv = el('div', 's-card'); pv.appendChild(el('h2', '', 'Privacidade'));
       pv.appendChild(el('p', 's-text',
         'O Aura Player não fornece conteúdo, listas nem assinaturas. No plano Local, seus dados ficam só nesta TV. ' +
-        'No Premium, progresso e favoritos são sincronizados na sua conta Aura.'));
+        'No Premium, progresso e favoritos são sincronizados na sua Conta Aura Premium.'));
       var pvb = el('div', 's-btns');
       this.btn(pvb, 's-privacy', 'Ler a política de privacidade', false, function () { Screens.show('privacy'); });
       pv.appendChild(pvb);
@@ -3582,10 +3582,10 @@
       c.appendChild(el('h1', 's-title', 'Política de privacidade'));
       var blocks = [
         ['Player neutro', 'O Aura Player é apenas um reprodutor de mídia. Ele não fornece conteúdo, canais, filmes, séries, listas nem assinaturas. Você conecta a fonte do seu próprio provedor licenciado e é responsável por ter direitos sobre o conteúdo que acessa.'],
-        ['Plano Local (grátis)', 'Sem conta Premium ativa, nenhum dado é enviado para a nuvem. Ficam somente nesta TV: provedores salvos (servidor, usuário e senha do seu provedor), progresso de reprodução, favoritos, PIN parental e caches do catálogo.'],
-        ['Credenciais do provedor', 'O servidor, usuário e senha do seu provedor ficam guardados no armazenamento local da TV e são enviados somente ao servidor que você informou, para autenticar e reproduzir. Se esse servidor usa HTTP sem criptografia, as credenciais trafegam sem proteção na rede; o app avisa quando isso acontece.'],
-        ['Plano Premium (pago)', 'Com o Premium ativo, sincronizamos na sua conta Aura: e-mail da conta, progresso de reprodução, favoritos e um identificador aleatório desta TV. Não enviamos a senha do seu provedor de conteúdo. A sincronização só acontece com assinatura ativa verificada no servidor.'],
-        ['Exclusão', 'Você pode excluir sua conta Aura em Configurações, o que apaga a conta e os dados sincronizados na nuvem. Para apagar os dados locais, exclua os provedores salvos ou desinstale o app.'],
+        ['Plano Local (grátis)', 'Sem Premium ativo, nenhum dado é enviado para a nuvem. Ficam somente nesta TV: serviços salvos (URL, usuário e senha fornecidos por quem vende o serviço), progresso de reprodução, favoritos, PIN parental e caches do catálogo.'],
+        ['Credenciais do meu serviço', 'A URL, usuário e senha do seu serviço ficam guardados no armazenamento local da TV e são enviados somente ao servidor que você informou, para autenticar e reproduzir. Se esse servidor usa HTTP sem criptografia, as credenciais trafegam sem proteção na rede; o app avisa quando isso acontece.'],
+        ['Plano Premium (pago)', 'Com o Premium ativo, sincronizamos na sua Conta Aura Premium: e-mail da conta, progresso de reprodução, favoritos e um identificador aleatório desta TV. Não enviamos a senha do seu serviço. A sincronização só acontece com assinatura ativa verificada no servidor.'],
+        ['Exclusão', 'Você pode excluir sua Conta Aura Premium em Configurações, o que apaga a conta e os dados sincronizados na nuvem. Para apagar os dados locais, exclua os serviços salvos ou desinstale o app.'],
         ['Contato', 'Dúvidas sobre privacidade: use o contato de suporte indicado na loja do aplicativo.']
       ];
       for (var i = 0; i < blocks.length; i++) {
@@ -3670,10 +3670,10 @@
       if (Xtream.creds !== creds) return;
       Log.warn('Validação da sessão do provedor', err);
       if (err.code === 'auth' || err.code === 'account') {
-        Modal.show({title: 'Conta do provedor', text: errMsg(err) + ' Conecte-se novamente.', buttons: [{label: 'Ir para conexão', primary: true, action: logoutProvider}],
+        Modal.show({title: 'Conta do serviço', text: errMsg(err) + ' Conecte-se novamente.', buttons: [{label: 'Ir para conexão', primary: true, action: logoutProvider}],
           onCancel: logoutProvider});
       } else {
-        Toast.show('Não foi possível verificar o provedor agora. ' + errMsg(err), 4500);
+        Toast.show('Não foi possível verificar o serviço agora. ' + errMsg(err), 4500);
       }
     });
   }

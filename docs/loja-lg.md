@@ -36,8 +36,8 @@ Considere perguntar antes no 1:1 Q&A do Seller Lounge.
 6. Ficha da loja: nome, categoria (Entretenimento), descrição neutra com o
    disclaimer de "sem conteúdo", países (começar só pelo Brasil reduz
    atrito), classificação etária, e-mail de suporte e **URL pública da
-   política de privacidade** (`docs/privacidade.html` hospedada em endereço
-   estável — ainda falta hospedar).
+   política de privacidade** (`site/privacidade.html` publicada junto com o site/painel na Vercel,
+   root directory `site/` — ainda falta publicar).
 7. Imagens (confirmar tamanhos no formulário vigente):
    - ícone 400×400 enviado no Seller Lounge (**falta gerar**);
    - screenshots limpas, sem logos de canais/filmes de terceiros, usando
@@ -94,6 +94,7 @@ Considere perguntar antes no 1:1 Q&A do Seller Lounge.
 - [ ] Lista/conta de teste legal para o QA preparada
 - [ ] UX Scenario e Self Checklist atuais preenchidos com testes reais
 - [ ] Descrição neutra + disclaimer, países, classificação, suporte
-- [ ] Backend Premium: projeto Supabase dedicado, SQL 001+002 aplicados,
-      Premium do dono concedido, URL/chave trocadas no app
+- [ ] Backend Premium: projeto Supabase dedicado, SQL 001+002+003 aplicados,
+      dono como admin e com Premium concedido, site/painel publicado na Vercel,
+      URL/chave trocadas no app e em `site/config.js`
 - [ ] Decisão de monetização validada contra as regras de billing da LG
