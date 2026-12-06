@@ -26,6 +26,22 @@
       <p class="row"><button id="login-btn" class="primary" type="submit">Entrar no painel</button></p>
     </form>
     <p id="login-msg" class="msg" role="status"></p>
+
+    <hr>
+    <h2>Primeira vez? Criar minha conta Aura</h2>
+    <p class="muted">Crie a conta Aura com o seu e-mail. Atenção: criar a
+    conta <b>não</b> dá acesso ao painel — só entra quem for liberado como
+    administrador no banco de dados.</p>
+    <form id="signup-form">
+      <label for="signup-email">E-mail</label>
+      <input id="signup-email" type="email" autocomplete="email" required>
+      <label for="signup-pass">Senha (mínimo de 6 caracteres)</label>
+      <input id="signup-pass" type="password" autocomplete="new-password" minlength="6" required>
+      <label for="signup-pass2">Confirmar senha</label>
+      <input id="signup-pass2" type="password" autocomplete="new-password" minlength="6" required>
+      <p class="row"><button id="signup-btn" class="primary" type="submit">Criar minha conta Aura</button></p>
+    </form>
+    <p id="signup-msg" class="msg" role="status"></p>
   </section>
 
   <!-- Painel -->

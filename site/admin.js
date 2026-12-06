@@ -110,6 +110,53 @@
     }).then(function () { btn.disabled = false; });
   });
 
+  /* Cadastro da conta Aura. Criar conta NÃO libera o painel: depois do
+     cadastro, a checagem de admin no servidor continua valendo. */
+  $('signup-form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var email = $('signup-email').value.trim();
+    var pass = $('signup-pass').value;
+    if (pass.length < 6) {
+      msg('signup-msg', 'Senha curta. Use pelo menos 6 caracteres.', 'error');
+      return;
+    }
+    if (pass !== $('signup-pass2').value) {
+      msg('signup-msg', 'As senhas não conferem. Digite a mesma senha nos dois campos.', 'error');
+      return;
+    }
+    var btn = $('signup-btn');
+    btn.disabled = true;
+    msg('signup-msg', 'Criando sua conta…');
+    api('/auth/v1/signup', {
+      method: 'POST',
+      body: {email: email, password: pass}
+    }).then(function (data) {
+      var outcome = core.signupOutcome(data);
+      if (outcome === 'ja-cadastrado') {
+        msg('signup-msg', 'Este e-mail já tem conta Aura. Use o formulário de entrar acima.', 'error');
+        return null;
+      }
+      if (outcome === 'confirmar-email') {
+        msg('signup-msg', 'Conta criada! Enviamos um e-mail de confirmação para ' + email +
+          '. Confirme pelo link do e-mail e depois entre pelo formulário acima. ' +
+          'Lembrando: o painel só abre para o administrador liberado no banco.', 'ok');
+        return null;
+      }
+      /* Conta criada e já logada: só abre o painel se for admin. */
+      saveSession(data);
+      return checkAdmin().then(function () {
+        msg('signup-msg', '');
+        showPanel();
+      }).catch(function () {
+        saveSession(null);
+        msg('signup-msg', 'Conta criada e você já está logado, mas esta conta ainda não é ' +
+          'administradora do painel. O acesso só abre depois da liberação no banco de dados.', 'ok');
+      });
+    }).catch(function (err) {
+      msg('signup-msg', core.signupErrorMessage(err), 'error');
+    }).then(function () { btn.disabled = false; });
+  });
+
   $('logout-btn').addEventListener('click', function () {
     saveSession(null);
     showLogin('Você saiu do painel.');

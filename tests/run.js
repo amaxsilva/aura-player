@@ -114,6 +114,21 @@ t('painel: valor pago manual (parse e formato)', function () {
   assert.strictEqual(adminCore.formatBRL(1234.5), 'R$ 1.234,50');
   assert.strictEqual(adminCore.formatBRL(null), '—');
 });
+t('painel: cadastro de conta Aura (desfechos e mensagens)', function () {
+  assert.strictEqual(adminCore.signupOutcome({access_token: 'x', user: {id: '1', identities: [{id: '1'}]}}), 'logada');
+  assert.strictEqual(adminCore.signupOutcome({user: {id: '1', identities: [{id: '1'}]}}), 'confirmar-email');
+  assert.strictEqual(adminCore.signupOutcome({id: '1', identities: [{id: '1'}]}), 'confirmar-email');
+  assert.strictEqual(adminCore.signupOutcome({user: {id: '1', identities: []}}), 'ja-cadastrado');
+  assert.ok(/já tem conta/.test(adminCore.signupErrorMessage(new Error('User already registered'))));
+  assert.ok(/curta ou fraca/.test(adminCore.signupErrorMessage(new Error('Password should be at least 6 characters'))));
+  assert.ok(/curta ou fraca/.test(adminCore.signupErrorMessage(new Error('weak password'))));
+  assert.ok(/inválido/.test(adminCore.signupErrorMessage(new Error('Invalid email'))));
+  assert.ok(/Não foi possível/.test(adminCore.signupErrorMessage(new Error('boom'))));
+  var html = fs.readFileSync(path.join(__dirname, '..', 'site', 'admin.html'), 'utf8');
+  assert.ok(html.indexOf('Primeira vez? Criar minha conta Aura') >= 0);
+  assert.ok(html.indexOf('signup-pass2') >= 0);
+  assert.ok(/não<\/b> dá acesso ao painel/.test(html));
+});
 t('site sem segredo e sem termo antigo na UI nova', function () {
   var files = ['index.html', 'admin.html', 'admin.js', 'admin-core.js', 'config.js', 'privacidade.html'];
   files.forEach(function (f) {

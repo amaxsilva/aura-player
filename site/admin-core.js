@@ -60,7 +60,47 @@
     return isNaN(n) || n < 0 ? null : Math.round(n * 100) / 100;
   }
 
+  /* Resultado do cadastro (POST /auth/v1/signup do Supabase):
+     'logada'          — conta criada e sessão já aberta (access_token);
+     'confirmar-email' — conta criada, falta confirmar pelo e-mail;
+     'ja-cadastrado'   — e-mail já tinha conta (o Supabase, com confirmação
+                         por e-mail ligada, devolve um usuário sem
+                         identities em vez de erro, para não vazar quais
+                         e-mails existem). */
+  function signupOutcome(data) {
+    var d = data || {};
+    var user = d.user || (d.id ? d : null);
+    if (user && Array.isArray(user.identities) && user.identities.length === 0) {
+      return 'ja-cadastrado';
+    }
+    if (d.access_token && user) return 'logada';
+    return 'confirmar-email';
+  }
+
+  /* Mensagem em português para erro do cadastro. */
+  function signupErrorMessage(err) {
+    var m = String((err && err.message) || err || '');
+    if (/already registered|already exists|user already/i.test(m)) {
+      return 'Este e-mail já tem conta Aura. Use o formulário de entrar acima.';
+    }
+    if (/password.*(short|weak|least|characters)|weak password/i.test(m)) {
+      return 'Senha curta ou fraca. Use pelo menos 6 caracteres, de preferência misturando letras e números.';
+    }
+    if (/invalid.*email|email.*invalid/i.test(m)) {
+      return 'E-mail inválido. Confira o endereço digitado.';
+    }
+    if (/rate limit|too many/i.test(m)) {
+      return 'Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente de novo.';
+    }
+    if (/failed to fetch|network/i.test(m)) {
+      return 'Sem conexão com o servidor. Verifique sua internet e tente de novo.';
+    }
+    return 'Não foi possível criar a conta agora. Tente de novo em instantes.';
+  }
+
   var api = {
+    signupOutcome: signupOutcome,
+    signupErrorMessage: signupErrorMessage,
     daysRemaining: daysRemaining,
     customerStatus: customerStatus,
     formatDate: formatDate,
