@@ -112,7 +112,7 @@ html, body {
 .nav-bottom { position: absolute; left: 0; bottom: 50px; width: 100%; }
 .nav-item {
   position: relative; height: 80px; margin: 6px 16px; border-radius: 16px;
-  color: #6f788d; white-space: nowrap; overflow: hidden; cursor: pointer;
+  color: #9aa3b8; white-space: nowrap; overflow: hidden; cursor: pointer;
 }
 .nav-item svg { position: absolute; left: 21px; top: 20px; width: 40px; height: 40px; }
 .nav-item .lbl { position: absolute; left: 84px; top: 0; line-height: 80px; font-size: 29px; font-weight: 700; opacity: 0; }
@@ -179,7 +179,7 @@ html, body {
 .rows-state .spinner { margin: 0 auto 26px; }
 .rows-state.no-spin .spinner { display: none; }
 #rows-state-msg { font-size: 28px; color: #9aa3b8; margin-bottom: 26px; }
-.rows-hint { position: absolute; right: 60px; top: 40px; font-size: 20px; color: #5d657a; }
+.rows-hint { position: absolute; right: 60px; top: 40px; font-size: 20px; color: #a7b0c2; }
 
 /* ---------- Cards ---------- */
 .cell { position: absolute; cursor: pointer; }
@@ -202,7 +202,7 @@ html, body {
 .cell-prog { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.22); overflow: hidden; }
 .cell-prog i { display: block; height: 100%; background: #3ee0c5; }
 .cell-fav { position: absolute; right: 10px; top: 8px; font-size: 28px; color: #ffcf6b; text-shadow: 0 2px 6px rgba(0,0,0,.8); }
-.cell-name { margin-top: 12px; height: 34px; font-size: 22px; color: #7d869b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell-name { margin-top: 12px; height: 34px; font-size: 22px; color: #a7b0c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cell.focused .cell-art {
   -webkit-transform: scale(1.07); transform: scale(1.07);
   box-shadow: 0 0 0 4px #fff, 0 0 0 10px rgba(62,224,197,0.35), 0 18px 44px rgba(0,0,0,0.7);
@@ -234,7 +234,7 @@ html, body {
   font-size: 26px; color: #9aa3b8; white-space: nowrap; overflow: hidden; cursor: pointer;
 }
 .cat-name { display: block; overflow: hidden; text-overflow: ellipsis; }
-.cat-count { position: absolute; right: 20px; top: 19px; font-size: 21px; color: #5d657a; }
+.cat-count { position: absolute; right: 20px; top: 19px; font-size: 21px; color: #a7b0c2; }
 .cat-item.pseudo { color: #c9cfdd; }
 .cat-item.selected { color: #fff; font-weight: 700; background: rgba(62,224,197,0.12); }
 .cat-item.selected .cat-count { color: #3ee0c5; }
@@ -245,7 +245,7 @@ html, body {
 .grid-head { position: absolute; left: 40px; top: 48px; right: 50px; height: 80px; white-space: nowrap; }
 #grid-title { display: inline-block; max-width: 940px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; font-size: 44px; font-weight: 800; color: #fff; }
 #grid-count { margin-left: 20px; font-size: 24px; color: #3ee0c5; vertical-align: middle; }
-.grid-hint { position: absolute; right: 0; top: 18px; font-size: 20px; color: #5d657a; }
+.grid-hint { position: absolute; right: 0; top: 18px; font-size: 20px; color: #a7b0c2; }
 .vgrid { position: absolute; left: 24px; top: 140px; width: 1370px; height: 930px; overflow: hidden; }
 .vg-track {
   position: absolute; left: 0; top: 0; width: 100%;
@@ -396,3 +396,15 @@ html, body {
   background: rgba(14,18,27,0.97); color: #fff; font-size: 26px; box-shadow: 0 10px 40px rgba(0,0,0,0.6);
   border-left: 6px solid #3ee0c5;
 }
+
+/* ---------- 2.0: disclaimer, perfis, EPG, privacidade ---------- */
+.login-disclaimer { margin-top: 26px; font-size: 23px; line-height: 1.45; color: #a7b0c2; max-width: 700px; }
+.login-profiles-h { font-size: 22px; color: #a7b0c2; margin-bottom: 12px; }
+#login-profiles { margin-bottom: 26px; }
+#login-profiles:empty { margin-bottom: 0; }
+.login-profile { display: block; margin: 0 0 12px; text-align: center; overflow: hidden; text-overflow: ellipsis; }
+.status.warn, .s-text.warn { color: #ffcf6b; }
+.grid-epg { position: absolute; left: 0; top: 62px; right: 0; font-size: 22px; color: #a7b0c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#p-banner-epg { font-size: 24px; color: #b9c0d2; margin-top: 6px; max-width: 1200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sync-dot.s-no-premium { background: #ffcf6b; }
+#privacy-content { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; padding: 70px 200px 80px; background: #07090e; }
