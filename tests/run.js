@@ -141,4 +141,33 @@ t('site sem segredo e sem termo antigo na UI nova', function () {
   assert.ok(cfg.indexOf('sb_publishable_') >= 0, 'config.js sem chave publishable');
 });
 
+
+t('demonstração: catálogo fictício, streams e liga/desliga', function () {
+  var Demo = app.Demo;
+  assert.strictEqual(Demo.active, false);
+  var movies = Demo.response({action: 'get_vod_streams'});
+  assert.ok(movies.length >= 2);
+  assert.ok(movies.every(function (m) { return /demonstração/.test(m.name); }));
+  var live = Demo.response({action: 'get_live_streams', category_id: 'demo-canais'});
+  assert.ok(live.length >= 2 && live.every(function (c) { return /Canal Exemplo/.test(c.name); }));
+  assert.strictEqual(Demo.response({action: 'get_live_streams', category_id: 'outra'}).length, 0);
+  var cats = Demo.response({action: 'get_vod_categories'});
+  assert.ok(/Demonstração/.test(cats[0].category_name));
+  var info = Demo.response({action: 'get_vod_info', vod_id: '9101'});
+  assert.ok(/CC BY/.test(info.info.plot));
+  var series = Demo.response({action: 'get_series_info', series_id: '9201'});
+  assert.strictEqual(app.parseSeries(series, {name: 'x', img: ''}).flat.length, 2);
+  assert.ok(/^https:\/\//.test(Demo.streamUrl('live', '9001')));
+  assert.ok(/^https:\/\//.test(Demo.streamUrl('movie', '9101')));
+  assert.strictEqual(Demo.streamUrl('movie', 'inexistente'), '');
+  assert.strictEqual(Demo.response({}).user_info.status, 'Active');
+  Demo.active = true;
+  assert.strictEqual(Demo.active, true);
+  Demo.active = false;
+  assert.strictEqual(Demo.active, false);
+  var html = fs.readFileSync(path.join(__dirname, '..', 'app', 'index.html'), 'utf8');
+  assert.ok(html.indexOf('Ver demonstração') >= 0);
+  assert.ok(html.indexOf('login-demo') >= 0);
+});
+
 console.log('\n' + passed + ' testes passaram.');

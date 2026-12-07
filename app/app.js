@@ -313,6 +313,108 @@
     }
   };
 
+
+  // =========================================================================
+  // Demonstração — catálogo fictício para conhecer o app e para o QA da loja,
+  // sem provedor. Só streams públicos de teste e filmes abertos (Blender
+  // Foundation, CC BY 3.0, com crédito nas sinopses). Nada aqui é salvo como
+  // serviço do usuário: entrar não grava credencial nem perfil, os dados de
+  // progresso/favoritos ficam isolados pelo sourceId da demonstração e a
+  // sincronização Premium fica desligada enquanto ela está ativa. O uso real
+  // exige a fonte licenciada do próprio usuário.
+  // =========================================================================
+  var Demo = {
+    active: false,
+    creds: {server: 'demo://aura-player', username: 'demonstracao', password: 'demonstracao'},
+    streams: {
+      'live:9001': 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+      'live:9002': 'https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8',
+      'live:9003': 'https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8',
+      'movie:9101': 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+      'movie:9102': 'https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8',
+      'movie:9103': 'https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8',
+      'series:92011': 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+      'series:92012': 'https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8'
+    },
+    cats: {
+      get_vod_categories: [{category_id: 'demo-filmes', category_name: 'Demonstração — filmes abertos'}],
+      get_series_categories: [{category_id: 'demo-series', category_name: 'Demonstração — séries de exemplo'}],
+      get_live_categories: [{category_id: 'demo-canais', category_name: 'Demonstração — canais de exemplo'}]
+    },
+    lists: {
+      get_vod_streams: [
+        {stream_id: 9101, name: 'Big Buck Bunny (demonstração)', stream_icon: '', rating: 8, container_extension: 'm3u8', category_id: 'demo-filmes', year: '2008'},
+        {stream_id: 9102, name: 'Tears of Steel (demonstração)', stream_icon: '', rating: 7, container_extension: 'm3u8', category_id: 'demo-filmes', year: '2012'},
+        {stream_id: 9103, name: 'Vídeo de teste HLS (demonstração)', stream_icon: '', rating: 0, container_extension: 'm3u8', category_id: 'demo-filmes', year: ''}
+      ],
+      get_series: [
+        {series_id: 9201, name: 'Série de Exemplo (demonstração)', cover: '', rating: 8, category_id: 'demo-series', releaseDate: '2026'}
+      ],
+      get_live_streams: [
+        {stream_id: 9001, name: 'Canal Exemplo 1 (demonstração)', stream_icon: '', category_id: 'demo-canais', num: 1},
+        {stream_id: 9002, name: 'Canal Exemplo 2 (demonstração)', stream_icon: '', category_id: 'demo-canais', num: 2},
+        {stream_id: 9003, name: 'Canal Exemplo 3 (demonstração)', stream_icon: '', category_id: 'demo-canais', num: 3}
+      ]
+    },
+    info: {
+      '9101': {info: {name: 'Big Buck Bunny (demonstração)', plot: 'Filme aberto da Blender Foundation (CC BY 3.0), exibido só para demonstrar o reprodutor. O uso real do Aura Player exige a fonte licenciada do próprio usuário.', genre: 'Animação', releasedate: '2008', duration: '10 min', duration_secs: 634, rating: 8}, movie_data: {container_extension: 'm3u8'}},
+      '9102': {info: {name: 'Tears of Steel (demonstração)', plot: 'Filme aberto da Blender Foundation (CC BY 3.0), exibido só para demonstrar o reprodutor. O uso real do Aura Player exige a fonte licenciada do próprio usuário.', genre: 'Ficção científica', releasedate: '2012', duration: '12 min', duration_secs: 734, rating: 7}, movie_data: {container_extension: 'm3u8'}},
+      '9103': {info: {name: 'Vídeo de teste HLS (demonstração)', plot: 'Stream público de teste para demonstrar a reprodução. O uso real do Aura Player exige a fonte licenciada do próprio usuário.', genre: 'Teste', releasedate: '', duration: '', duration_secs: 0, rating: 0}, movie_data: {container_extension: 'm3u8'}}
+    },
+    seriesInfo: {
+      '9201': {
+        info: {name: 'Série de Exemplo (demonstração)', plot: 'Episódios de exemplo com filmes abertos da Blender Foundation (CC BY 3.0), só para demonstrar temporadas, episódios e próximo episódio.', genre: 'Exemplo', releaseDate: '2026', rating: 8, cover: ''},
+        episodes: {'1': [
+          {id: '92011', episode_num: 1, season: 1, title: 'Episódio de exemplo 1 — Big Buck Bunny', container_extension: 'm3u8', info: {plot: 'Demonstração com filme aberto (CC BY 3.0).', duration_secs: 634, duration: '10 min'}},
+          {id: '92012', episode_num: 2, season: 1, title: 'Episódio de exemplo 2 — Tears of Steel', container_extension: 'm3u8', info: {plot: 'Demonstração com filme aberto (CC BY 3.0).', duration_secs: 734, duration: '12 min'}}
+        ]}
+      }
+    },
+    b64: function (s) {
+      try { return btoa(unescape(encodeURIComponent(s))); } catch (e) { return s; }
+    },
+    response: function (params) {
+      var action = params && params.action;
+      if (!action) return {user_info: {auth: 1, status: 'Active', username: 'demonstracao'}};
+      if (this.cats[action]) return this.cats[action];
+      if (this.lists[action]) {
+        var list = this.lists[action];
+        if (params.category_id) {
+          return list.filter(function (x) { return str(x.category_id) === str(params.category_id); });
+        }
+        return list;
+      }
+      if (action === 'get_vod_info') return this.info[str(params.vod_id)] || {info: {}, movie_data: {}};
+      if (action === 'get_series_info') return this.seriesInfo[str(params.series_id)] || {info: {}, episodes: {}};
+      if (action === 'get_short_epg') {
+        var now = Math.floor(Date.now() / 1000);
+        return {epg_listings: [
+          {title: this.b64('Programa de exemplo (demonstração)'), description: this.b64('Guia de programação fictício da demonstração.'), start_timestamp: now - 900, stop_timestamp: now + 2700},
+          {title: this.b64('Próximo programa de exemplo'), description: this.b64('Guia de programação fictício da demonstração.'), start_timestamp: now + 2700, stop_timestamp: now + 6300}
+        ]};
+      }
+      return [];
+    },
+    streamUrl: function (kind, id) {
+      return this.streams[kind + ':' + id] || '';
+    },
+    enter: function () {
+      this.active = true;
+      Xtream.setCreds(this.creds);
+      Xtream.userInfo = {auth: 1, status: 'Active', username: 'demonstracao'};
+      Catalog.reset();
+      Toast.show('Modo demonstração: conteúdo de exemplo. Conecte sua própria fonte licenciada para o uso real.', 5000);
+      Screens.replace('home');
+    },
+    exit: function () {
+      this.active = false;
+      Xtream.setCreds(null);
+      Xtream.userInfo = null;
+      Catalog.reset();
+      Screens.replace('login');
+    }
+  };
+
   // =========================================================================
   // Xtream — API do provedor
   // =========================================================================
@@ -336,6 +438,7 @@
     },
     validServer: function (s) { return /^https?:\/\/[^\/\s:]+(:\d{1,5})?(\/.*)?$/i.test(s); },
     call: function (params, cancel, creds) {
+      if (Demo.active && !creds) return Promise.resolve(Demo.response(params));
       var c = creds || this.creds;
       if (!c) return Promise.reject(makeErr('auth', 'Sem serviço conectado.'));
       var url = c.server + '/player_api.php?username=' + encodeURIComponent(c.username) + '&password=' + encodeURIComponent(c.password);
@@ -379,6 +482,7 @@
       });
     },
     streamUrl: function (kind, id, ext) {
+      if (Demo.active) return Demo.streamUrl(kind, id);
       var c = this.creds;
       return c.server + '/' + kind + '/' + encodeURIComponent(c.username) + '/' + encodeURIComponent(c.password) + '/' + id + '.' + (ext || 'mp4');
     }
@@ -788,7 +892,7 @@
         (!this.entitlement.expires_at || toMs(this.entitlement.expires_at) > Date.now()));
     },
     // active() = pode sincronizar agora (sessão + Premium ativo).
-    active: function () { return this.hasSession() && this.isPremium(); },
+    active: function () { return !Demo.active && this.hasSession() && this.isPremium(); },
     planLabel: function () { return this.isPremium() ? 'Premium' : 'Local (grátis)'; },
     init: function () {
       var self = this;
@@ -1450,6 +1554,7 @@
       $('login-user')._onDone = function () { Focus.set($('login-pass')); };
       $('login-pass')._onDone = function () { Focus.set($('login-btn')); self.submit(); };
       $('login-btn')._action = function () { self.submit(); };
+      if ($('login-demo')) $('login-demo')._action = function () { Demo.enter(); };
       var srv = $('login-server');
       srv.addEventListener('input', function () { self.updateHttpWarn(srv.value); });
     },
@@ -3307,6 +3412,17 @@
       var keepEmail = $('s-email') ? $('s-email').value : '';
       c.innerHTML = '';
       c.appendChild(el('h1', 's-title', 'Configurações'));
+      if (Demo.active) {
+        var demoCard = el('div', 's-card');
+        demoCard.appendChild(el('h2', '', 'Modo demonstração'));
+        demoCard.appendChild(el('p', 's-text',
+          'Você está vendo conteúdo de exemplo (filmes abertos e streams públicos de teste), ' +
+          'sem nenhum provedor conectado. Para o uso real, conecte a fonte licenciada do seu próprio serviço.'));
+        var demoBtns = el('div', 's-btns');
+        this.btn(demoBtns, 's-demo-exit', 'Sair da demonstração', true, function () { logoutProvider(); });
+        demoCard.appendChild(demoBtns);
+        c.appendChild(demoCard);
+      }
 
       // --- Plano Local x Premium
       var plan = el('div', 's-card'); plan.appendChild(el('h2', '', 'Seu plano'));
@@ -3611,6 +3727,7 @@
   // =========================================================================
   function logoutProvider() {
     Store.flushNow();
+    if (Demo.active) { Demo.exit(); return; }
     LS.del('provider_creds');
     LS.del('active_profile_id');
     Xtream.setCreds(null);
@@ -3786,7 +3903,7 @@
       clamp: clamp, isAdultCategory: isAdultCategory, decodeB64: decodeB64,
       normalizeServer: Xtream.normalizeServer, validServer: Xtream.validServer,
       hasScheme: Xtream.hasScheme, searchList: searchList, epgLine: epgLine,
-      parseMovie: parseMovie, parseSeries: parseSeries
+      parseMovie: parseMovie, parseSeries: parseSeries, Demo: Demo
     };
   }
   if (typeof document !== 'undefined') {
