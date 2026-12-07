@@ -12,7 +12,7 @@ function harness() {
     abort() {if (this.onabort) this.onabort();}
     done(data,status=200) {this.status=status;this.responseText=JSON.stringify(data);this.onload();}
   }
-  const localStorage={getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)};
+  const localStorage={getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k),key:i=>[...memory.keys()][i]??null,get length(){return memory.size;}};
   const document={readyState:'loading',addEventListener(){},getElementById(id) {
     return elements[id] ||= {textContent:'',classList:{add(){},remove(){},toggle(){}},style:{}};
   }};
@@ -331,4 +331,37 @@ test('olhinho mostrar/ocultar senha no login e nas configurações',()=>{
   assert.match(source,/bindEyeToggle\(\$\('login-pass-eye'\), \$\('login-pass'\)\)/);
   assert.match(source,/eye\.setAttribute\('data-fid', fid \+ '-eye'\)/);
   assert.match(source,/input\.type = show \? 'text' : 'password'/);
+});
+
+test('continuar assistindo adota histórico de escopo legado do mesmo serviço',()=>{
+  const h=harness();
+  // Escopo antigo: URL com http e outra senha; filme + série em andamento.
+  const oldScope=encodeURIComponent(JSON.stringify(['http://example.com/','alice']))+'.'+'a'.repeat(64);
+  const oldSid='xlegado';
+  const prog={};
+  prog[oldSid+'|movie|m1']={source_id:oldSid,content_type:'movie',content_id:'m1',position_seconds:300,duration_seconds:1000,title:'Filme antigo',client_updated_at:'2026-01-01T00:00:00Z'};
+  prog[oldSid+'|episode|e1']={source_id:oldSid,content_type:'episode',content_id:'e1',series_id:'s1',season_number:1,episode_number:2,position_seconds:200,duration_seconds:1000,series_title:'Série antiga',client_updated_at:'2026-01-02T00:00:00Z'};
+  h.LS.set('v3.'+oldScope+'.progress',prog);
+  h.LS.set('v3.'+oldScope+'.favorites',{[oldSid+'|movie|m1']:{source_id:oldSid,content_type:'movie',content_id:'m1',title:'Filme antigo'}});
+  account(h); // https://example.com, alice
+  const items=h.Home.homeContinueItems();
+  assert.equal(items.map(x=>x.type).join(','),'series,movie');
+  assert.ok(items[1].prog>0);
+  assert.equal(h.Store.isFav('movie','m1'),false); // favoritos não são adotados
+  assert.ok(h.LS.get('v3.'+oldScope+'.progress',null)); // chave antiga intacta
+});
+test('hero nunca mostra pôster quadrado',()=>{
+  const css=fs.readFileSync(__dirname+'/../app/styles.css','utf8');
+  assert.doesNotMatch(source,/poster: true/);
+  assert.doesNotMatch(css,/hero-bg\.poster/);
+  assert.match(source,/bg: inf\.backdrop \|\| null/);
+});
+test('configurações: bloco do plano é focável antes do e-mail',()=>{
+  assert.match(source,/data-fid', 's-plan'/);
+  assert.match(source,/s-card focusable/);
+});
+test('abertura com logo visível e som de três tons',()=>{
+  assert.match(source,/notes = \[523\.25, 783\.99, 1046\.5\]/);
+  assert.match(source,/1400/);
+  assert.match(source,/boot.*classList\.add\('hidden'\)/);
 });

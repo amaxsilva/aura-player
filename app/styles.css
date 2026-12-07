@@ -138,9 +138,6 @@ html, body {
   position: absolute; right: 0; top: 0; width: 1300px; height: 660px;
   background-color: #07090e; background-size: cover; background-position: center 20%; background-repeat: no-repeat;
 }
-#hero-bg.poster {
-  background-size: auto 100%; background-position: right top;
-}
 .hero-shade {
   position: absolute; left: 0; top: 0; width: 1810px; height: 660px;
   background:
@@ -524,15 +521,14 @@ html, body {
 /* Início leve: hero em duas camadas, sem máscara cara nem flash de pôster */
 #hero-bg, #hero-bg-next { position:absolute; right:0; top:0; width:1300px; height:660px; background-color:#07090e; background-size:cover; background-position:center 20%; background-repeat:no-repeat; }
 #hero-bg-next { opacity:0; -webkit-transition:opacity .25s ease-out; transition:opacity .25s ease-out; }
-#hero-bg.poster, #hero-bg-next.poster { background-size:auto 100%; background-position:right top; -webkit-mask-image:none; mask-image:none; }
 .row { -webkit-transition:none; transition:none; }
 #rows-track { -webkit-transition:-webkit-transform .18s ease-out; transition:transform .18s ease-out; }
 .row-cards { -webkit-transition:-webkit-transform .16s ease-out; transition:transform .16s ease-out; }
 .cell-art { -webkit-transition:-webkit-transform .12s ease-out; transition:transform .12s ease-out; }
 .cell.focused .cell-art { box-shadow:0 0 0 5px #fff,0 0 0 10px rgba(62,224,197,.55); }
-#home-shortcuts { position:absolute; right:60px; top:96px; z-index:6; }
+#home-shortcuts { position:absolute; left:80px; top:500px; z-index:6; }
 #home-shortcuts.hidden { display:none; }
-.home-chip { display:inline-block; margin-left:14px; padding:0 28px; height:58px; line-height:58px; border-radius:999px; background:rgba(11,15,24,.72); color:#dbe3f2; font-size:24px; font-weight:700; cursor:pointer; }
+.home-chip { display:inline-block; margin-right:14px; border:2px solid rgba(62,224,197,.45); padding:0 28px; height:58px; line-height:58px; border-radius:999px; background:rgba(11,15,24,.72); color:#dbe3f2; font-size:24px; font-weight:700; cursor:pointer; }
 .home-chip.focused { background:#eef1f7; color:#07090e; box-shadow:0 0 0 4px rgba(62,224,197,.65); }
 
 /* Olhinho mostrar/ocultar senha */
@@ -543,3 +539,6 @@ html, body {
 .pass-eye { position:absolute; right:10px; top:8px; width:60px; height:60px; border-radius:14px; color:#9aa3b8; cursor:pointer; }
 .pass-eye svg { width:34px; height:34px; margin:13px; display:block; }
 .pass-eye.focused { background:#eef1f7; color:#07090e; box-shadow:0 0 0 4px rgba(62,224,197,.65); }
+
+.s-card.focused { box-shadow:0 0 0 4px rgba(62,224,197,.65); }
+.boot { -webkit-transition:opacity .3s ease-out; transition:opacity .3s ease-out; }

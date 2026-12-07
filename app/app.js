@@ -214,6 +214,16 @@
     },
     del: function (k) {
       try { window.localStorage.removeItem(this.p + k); } catch (e) { Log.warn('Falha ao remover ' + k, e); }
+    },
+    keys: function () {
+      var out = [];
+      try {
+        var ls = window.localStorage;
+        if (ls && typeof ls.key === 'function' && typeof ls.length === 'number') {
+          for (var i = 0; i < ls.length; i++) { var k = ls.key(i); if (k && k.indexOf(this.p) === 0) out.push(k.slice(this.p.length)); }
+        }
+      } catch (e) { /* sem varredura: segue com a chave atual */ }
+      return out;
     }
   };
 
@@ -285,15 +295,15 @@
         var start = function () {
           if (self.played) return;
           self.played = true;
-          var t = ctx.currentTime, notes = [659.25, 880];
+          var t = ctx.currentTime, notes = [523.25, 783.99, 1046.5];
           for (var i = 0; i < notes.length; i++) {
             var osc = ctx.createOscillator(), gain = ctx.createGain();
             osc.type = 'sine'; osc.frequency.value = notes[i];
             gain.gain.setValueAtTime(0.0001, t + i * 0.16);
-            gain.gain.exponentialRampToValueAtTime(0.045, t + i * 0.16 + 0.04);
-            gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.16 + 0.55);
+            gain.gain.exponentialRampToValueAtTime(0.12, t + i * 0.16 + 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.16 + 0.8);
             osc.connect(gain); gain.connect(ctx.destination);
-            osc.start(t + i * 0.16); osc.stop(t + i * 0.16 + 0.6);
+            osc.start(t + i * 0.16); osc.stop(t + i * 0.16 + 0.9);
           }
         };
         if (ctx.state === 'suspended' && ctx.resume) {
@@ -447,12 +457,33 @@
   // =========================================================================
   var Xtream = {
     creds: null, userInfo: null, sourceId: null,
+    // Host normalizado: http/https, barra final e maiúsculas não criam
+    // uma "origem" nova (era isso que órfãva o histórico ao reconectar).
+    hostOf: function (server) {
+      return str(server).toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    },
+    sourceIdFor: function (server, username) {
+      var base = this.hostOf(server) + '|' + username;
+      return 'x' + hash32(base) + hash32(base.split('').reverse().join(''));
+    },
+    // IDs que versões anteriores geravam para o mesmo serviço (com esquema).
+    legacySourceIds: function (c) {
+      if (!c) return [];
+      var out = [], seen = {}, self = this;
+      [c.server, 'http://' + this.hostOf(c.server), 'https://' + this.hostOf(c.server),
+       'http://' + this.hostOf(c.server) + '/', 'https://' + this.hostOf(c.server) + '/'].forEach(function (srv) {
+        var base = srv.toLowerCase() + '|' + c.username;
+        var id = 'x' + hash32(base) + hash32(base.split('').reverse().join(''));
+        if (!seen[id]) { seen[id] = 1; out.push(id); }
+      });
+      var cur = this.sourceIdFor(c.server, c.username);
+      if (!seen[cur]) out.push(cur);
+      return out;
+    },
     setCreds: function (c) {
       this.creds = c;
-      // Identificador da origem: hash de servidor+usuário (sem senha). Isola
-      // dados de servidores diferentes, cujos IDs de conteúdo podem colidir.
-      if (c) { var base = c.server.toLowerCase() + '|' + c.username; this.sourceId = 'x' + hash32(base) + hash32(base.split('').reverse().join('')); }
-      else this.sourceId = null;
+      // Identificador da origem: hash de host+usuário (sem senha/esquema).
+      this.sourceId = c ? this.sourceIdFor(c.server, c.username) : null;
     },
     hasScheme: function (s) { return /^https?:\/\//i.test(str(s).replace(/^\s+/, '')); },
     normalizeServer: function (s, scheme) {
@@ -766,6 +797,30 @@
       this.continuePrefs = cp && typeof cp === 'object' && !isArr(cp) ? cp : {};
       var sk = LS.get(Sync.storageKey('series_known'), {});
       this.seriesKnown = sk && typeof sk === 'object' && !isArr(sk) ? sk : {};
+      this.adoptLegacySources();
+    },
+    // Registros gravados com source_id antigo (URL com http/https ou barra)
+    // são re-chaveados para a origem atual, sem apagar o original da nuvem.
+    adoptLegacySources: function () {
+      var sid = Xtream.sourceId;
+      if (!sid || !Xtream.creds) return;
+      var legacy = Xtream.legacySourceIds(Xtream.creds), self = this, changed = false;
+      ['progress', 'favs', 'continuePrefs'].forEach(function (mapName) {
+        var map = self[mapName], adds = [];
+        for (var k in map) {
+          if (!map.hasOwnProperty(k)) continue;
+          var r = map[k];
+          if (!r || !r.source_id || r.source_id === sid || legacy.indexOf(r.source_id) < 0) continue;
+          var nk = sid + '|' + r.content_type + '|' + r.content_id;
+          var cur = map[nk];
+          if (!cur || toMs(r.client_updated_at) > toMs(cur.client_updated_at)) {
+            var copy = {}; for (var f in r) if (r.hasOwnProperty(f)) copy[f] = r[f];
+            copy.source_id = sid; adds.push([nk, copy]);
+          }
+        }
+        adds.forEach(function (pair) { map[pair[0]] = pair[1]; changed = true; });
+      });
+      if (changed) this.persist();
     },
     key: function (type, id, src) { return (src || Xtream.sourceId) + '|' + type + '|' + id; },
     persist: function () {
@@ -1017,6 +1072,7 @@
       this.lastSync = 0; this.lastError = null;
       this.scope = creds ? encodeURIComponent(JSON.stringify([creds.server, creds.username])) + '.' + syncLocalHash(JSON.stringify([creds.server, creds.username, creds.password])) : null;
       if (allowLegacyImport && creds) this.importUnboundLegacy(creds);
+      if (creds && !Demo.active) this.adoptLegacyScopes(creds);
       var pending = this.scope ? LS.get(this.storageKey('pending'), {}) : {};
       this.pending = pending && typeof pending === 'object' && !isArr(pending) ? pending : {};
       Store.load();
@@ -1027,12 +1083,47 @@
     importUnboundLegacy: function (creds) {
       var old = 'v2.' + encodeURIComponent(JSON.stringify([creds.server, creds.username])) + '.';
       if (LS.get(old + 'owner', null) || LS.get(old + 'migrated_v3', null)) return;
-      var kinds = ['progress', 'favorites', 'pending'], ok = true;
+      var kinds = ['progress', 'favorites', 'continue_preferences', 'pending'], ok = true;
       for (var i = 0; i < kinds.length; i++) {
         var kind = kinds[i], data = LS.get(old + kind, null);
         if (data && LS.get(this.storageKey(kind), null) === null) ok = LS.set(this.storageKey(kind), data) && ok;
+        else if (data && kind === 'progress') { var curP = LS.get(this.storageKey(kind), {}), dirty = false; for (var pk in data) { if (data.hasOwnProperty(pk) && !curP[pk]) { curP[pk] = data[pk]; dirty = true; } } if (dirty) ok = LS.set(this.storageKey(kind), curP) && ok; }
       }
       if (ok) LS.set(old + 'migrated_v3', this.scope);
+    },
+    // Histórico gravado sob escopo antigo do MESMO serviço (host+usuário
+    // iguais, URL digitada com http/https/barra ou senha trocada) é lido e
+    // mesclado no escopo atual, sem apagar a chave antiga. Favoritos,
+    // sessão e fila NÃO são adotados: isolamento de conta continua valendo.
+    adoptLegacyScopes: function (creds) {
+      var host = Xtream.hostOf(creds.server), sid = Xtream.sourceId, self = this;
+      ['progress', 'continue_preferences'].forEach(function (kind) {
+        var cur = LS.get(self.storageKey(kind), null);
+        var merged = (cur && typeof cur === 'object' && !isArr(cur)) ? cur : {};
+        var changed = false;
+        LS.keys().forEach(function (k) {
+          var m = k.match(/^v3\.(.+)\.([0-9a-f]{64})\.(progress|continue_preferences)$/);
+          if (!m || m[3] !== kind) return;
+          if (k === self.storageKey(kind)) return;
+          var pair = null;
+          try { pair = JSON.parse(decodeURIComponent(m[1])); } catch (e) { return; }
+          if (!isArr(pair) || pair[1] !== creds.username || Xtream.hostOf(pair[0]) !== host) return;
+          var data = LS.get(k, null);
+          if (!data || typeof data !== 'object' || isArr(data)) return;
+          for (var key in data) {
+            if (!data.hasOwnProperty(key)) continue;
+            var r = data[key];
+            if (!r || !r.content_type || r.content_id === undefined) continue;
+            var nk = sid + '|' + r.content_type + '|' + r.content_id;
+            var existing = merged[nk];
+            if (!existing || toMs(r.client_updated_at) > toMs(existing.client_updated_at)) {
+              var copy = {}; for (var f in r) if (r.hasOwnProperty(f)) copy[f] = r[f];
+              copy.source_id = sid; merged[nk] = copy; changed = true;
+            }
+          }
+        });
+        if (changed) LS.set(self.storageKey(kind), merged);
+      });
     },
     premiumDaysLeft: function () {
       if (!this.isPremium() || !this.entitlement.expires_at) return null;
@@ -2293,9 +2384,9 @@
     },
     // Fundo em duas camadas: a nova imagem só aparece depois de carregar e
     // decodificar; até lá a anterior fica, sem flash na posição errada.
-    setHeroBg: function (url, poster) {
+    setHeroBg: function (url) {
       var bg = $('hero-bg'), next = $('hero-bg-next'), self = this;
-      if (!next) { bg.style.backgroundImage = url ? 'url("' + String(url).replace(/"/g, '%22') + '")' : 'none'; bg.className = poster ? 'poster' : ''; bg._url = url || ''; return; }
+      if (!next) { bg.style.backgroundImage = url ? 'url("' + String(url).replace(/"/g, '%22') + '")' : 'none'; bg.className = ''; bg._url = url || ''; return; }
       if (bg._url === (url || '')) return;
       var token = ++this.heroBgToken;
       if (!url) {
@@ -2305,7 +2396,7 @@
       }
       var show = function () {
         if (token !== self.heroBgToken) return;
-        next.className = poster ? 'poster' : '';
+        next.className = '';
         next.style.backgroundImage = 'url("' + String(url).replace(/"/g, '%22') + '")';
         next._url = url;
         next.style.opacity = '1';
@@ -2332,7 +2423,7 @@
       $('hero-title').textContent = h.title || '';
       $('hero-meta').textContent = h.meta || '';
       $('hero-plot').textContent = h.plot || '';
-      this.setHeroBg(h.bg || '', !!h.poster);
+      this.setHeroBg(h.bg || '');
     },
     // Debounce: navegando rápido pelas setas, o destaque só troca quando o
     // foco para (~200 ms), sem trabalho de imagem/texto a cada tecla.
@@ -2355,14 +2446,16 @@
       if (this.heroKey === key) return;
       if (it.type === 'live') {
         this.heroKey = key;
-        this.setHero({kicker: r.title, title: it.name, meta: it.num ? 'Canal ' + it.num : '', plot: '', bg: it.img, poster: true});
+        this.setHero({kicker: r.title, title: it.name, meta: it.num ? 'Canal ' + it.num : '', plot: '', bg: null});
         return;
       }
       this.heroKey = key;
       var meta = [];
       if (it.year) meta.push(it.year);
       if (it.rating > 0) meta.push('★ ' + (Math.round(it.rating * 10) / 10));
-      this.setHero({kicker: r.title, title: it.name, meta: meta.join('   ·   '), plot: '', bg: it.img, poster: true});
+      // Sem pôster quadrado no hero: mantém o backdrop anterior (ou o
+      // gradiente neutro) até o backdrop largo chegar em loadHeroInfo.
+      this.setHero({kicker: r.title, title: it.name, meta: meta.join('   ·   '), plot: '', bg: $('hero-bg')._url || null});
       var self = this;
       // Detalhes (sinopse, banner) só depois que o foco "para" no item.
       this.heroInfoTimer = setTimeout(function () { self.loadHeroInfo(it, key, r.title); }, 550);
@@ -2380,7 +2473,7 @@
         if (it.type === 'series' && inf.seasons.length) meta.push(inf.seasons.length + (inf.seasons.length > 1 ? ' temporadas' : ' temporada'));
         if (inf.rating > 0) meta.push('★ ' + (Math.round(inf.rating * 10) / 10));
         self.setHero({kicker: kicker, title: inf.title, meta: meta.join('   ·   '), plot: inf.plot,
-          bg: inf.backdrop || inf.poster || it.img, poster: !inf.backdrop});
+          bg: inf.backdrop || null});
       }, function (err) { if (err.code !== 'aborted') Log.warn('Destaque: falha ao buscar detalhes', err); });
     },
 
@@ -2959,7 +3052,7 @@
     render: function () {
       var i = this.info, it = this.item, c = $('d-content');
       c.innerHTML = ''; c.scrollTop = 0;
-      this.setBackdrop(i.backdrop || i.poster);
+      this.setBackdrop(i.backdrop || null);
       var wrap = el('div', 'd-wrap'), pw = el('div', 'd-poster'), info = el('div', 'd-info');
       if (i.poster) { var img = document.createElement('img'); img.onerror = function () { this.style.display = 'none'; }; img.src = i.poster; pw.appendChild(img); }
       info.appendChild(el('h1', 'd-title', i.title));
@@ -3894,7 +3987,7 @@
       }
 
       // --- Plano Local x Premium
-      var plan = el('div', 's-card'); plan.appendChild(el('h2', '', 'Seu plano'));
+      var plan = el('div', 's-card focusable'); plan.setAttribute('data-fid', 's-plan'); plan.setAttribute('aria-label', 'Seu plano: ' + Sync.planLabel()); plan.appendChild(el('h2', '', 'Seu plano'));
       this.row(plan, 'Plano atual', Sync.planLabel());
       plan.appendChild(el('p', 's-text',
         'Local (grátis): tudo funciona nesta TV e nada é enviado para a nuvem. ' +
@@ -4350,8 +4443,9 @@
     window.addEventListener('beforeunload', function () { if (Player.active()) Player.saveProgress(false); Store.flushNow(); });
     window.addEventListener('online', function () { if (Sync.active()) Sync.flush(true); });
 
-    booting = false;
-    $('boot').classList.add('hidden');
+    // Abertura com logo visível por ~1,4 s (som original junto); o app já
+    // monta atrás dela e nenhuma tecla fica presa depois disso.
+    setTimeout(function () { booting = false; $('boot').classList.add('hidden'); }, 1400);
 
     // Apenas a marca da tela inicial anima; catálogo e controle não esperam.
     document.body.classList.add('startup-motion');
