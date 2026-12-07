@@ -18,7 +18,7 @@ function harness() {
   }};
   const context=vm.createContext({window:{localStorage,atob:(x)=>Buffer.from(x,'base64').toString('binary')},document,console,Promise,Date,Math,JSON,
     setTimeout:fn=>{timeouts.set(++timerId,fn);return timerId;},clearTimeout:id=>timeouts.delete(id),setInterval:fn=>{intervals.set(++timerId,fn);return timerId;},clearInterval:id=>intervals.delete(id),XMLHttpRequest:XHR});
-  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, isAdultCategory:isAdultCategory, decodeB64:decodeB64};})();'),context);
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64};})();'),context);
   const api=context.window.testing;
   // Testes do motor de sync usam config falsa; o app publicado roda Local (config vazia).
   api.CONFIG.SUPABASE_URL='https://project.example'; api.CONFIG.SUPABASE_ANON_KEY='public-test-key';
@@ -287,4 +287,48 @@ test('selo de episódio novo: base sem selo, crescimento marca, abrir limpa',()=
   assert.equal(h.Store.hasNewEpisode('s1'),false);
   assert.equal(h.Store.noteSeriesEpisodes('s1',eps(4),false),false);
   account(h,'bob');assert.equal(h.Store.hasNewEpisode('s1'),false);
+});
+
+test('hero sem flash: duas camadas, pré-carga e debounce do foco',()=>{
+  const html=fs.readFileSync(__dirname+'/../app/index.html','utf8');
+  const css=fs.readFileSync(__dirname+'/../app/styles.css','utf8');
+  assert.match(html,/id="hero-bg-next"/);
+  assert.match(source,/setHeroBg: function/);
+  assert.match(source,/im\.onload/);
+  assert.match(source,/this\.heroTimer = setTimeout\(function \(\) \{ self\.applyHero\(r, i\); \}, 200\)/);
+  assert.doesNotMatch(css,/#hero-bg\.poster \{[^}]*mask-image: -webkit-linear-gradient/);
+});
+test('Início: continuar primeiro, atalhos diretos e fileiras enxutas',()=>{
+  const html=fs.readFileSync(__dirname+'/../app/index.html','utf8');
+  for(const sec of ['movie','series','live','fav']) assert.match(html,new RegExp('data-go="'+sec+'"'));
+  assert.match(source,/if \(cont\.length\) this\.rows\.push\(this\.specialRow\('continue', cont, 12\)\)/);
+  assert.match(source,/case 'shortcuts':/);
+  assert.match(source,/KEY\.PAGE_DOWN && r && n/);
+});
+test('som de abertura original gerado, desligável nas configurações',()=>{
+  const h=harness();
+  assert.equal(h.StartupSound.enabled(),true);
+  h.StartupSound.setEnabled(false);
+  assert.equal(h.StartupSound.enabled(),false);
+  assert.match(source,/createOscillator/);
+  assert.match(source,/s-startup-sound/);
+  assert.doesNotMatch(source,/netflix/i);
+});
+test('configurações: navegação sequencial sai dos campos e percorre tudo',()=>{
+  const h=harness();
+  assert.equal(h.settingsNavIndex(5,2,1),3);
+  assert.equal(h.settingsNavIndex(5,2,-1),1);
+  assert.equal(h.settingsNavIndex(5,0,-1),0);
+  assert.equal(h.settingsNavIndex(5,4,1),4);
+  assert.equal(h.settingsNavIndex(5,-1,1),0);
+  assert.equal(h.settingsNavIndex(0,0,1),-1);
+  assert.match(source,/move: function \(dir\) \{[\s\S]*?settings-content/);
+  assert.match(source,/if \(code === KEY\.UP\) return this\.move\(-1\)/);
+});
+test('olhinho mostrar/ocultar senha no login e nas configurações',()=>{
+  const html=fs.readFileSync(__dirname+'/../app/index.html','utf8');
+  assert.match(html,/id="login-pass-eye"[^>]*aria-label="Mostrar senha"/);
+  assert.match(source,/bindEyeToggle\(\$\('login-pass-eye'\), \$\('login-pass'\)\)/);
+  assert.match(source,/eye\.setAttribute\('data-fid', fid \+ '-eye'\)/);
+  assert.match(source,/input\.type = show \? 'text' : 'password'/);
 });

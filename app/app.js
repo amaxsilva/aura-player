@@ -270,6 +270,53 @@
   // =========================================================================
   // Bus — eventos simples entre módulos
   // =========================================================================
+  // Som de abertura original e leve: dois tons gerados, sem arquivo.
+  var StartupSound = {
+    played: false, armed: false,
+    enabled: function () { return LS.get('startup_sound', true) !== false; },
+    setEnabled: function (on) { LS.set('startup_sound', !!on); },
+    play: function () {
+      if (this.played || !this.enabled()) return;
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      var self = this;
+      try {
+        var ctx = this.ctx || (this.ctx = new AC());
+        var start = function () {
+          if (self.played) return;
+          self.played = true;
+          var t = ctx.currentTime, notes = [659.25, 880];
+          for (var i = 0; i < notes.length; i++) {
+            var osc = ctx.createOscillator(), gain = ctx.createGain();
+            osc.type = 'sine'; osc.frequency.value = notes[i];
+            gain.gain.setValueAtTime(0.0001, t + i * 0.16);
+            gain.gain.exponentialRampToValueAtTime(0.045, t + i * 0.16 + 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.16 + 0.55);
+            osc.connect(gain); gain.connect(ctx.destination);
+            osc.start(t + i * 0.16); osc.stop(t + i * 0.16 + 0.6);
+          }
+        };
+        if (ctx.state === 'suspended' && ctx.resume) {
+          var pr = ctx.resume();
+          if (pr && pr.then) pr.then(function () { if (ctx.state === 'running') start(); else self.arm(); }, function () { self.arm(); });
+          else self.arm();
+        } else start();
+      } catch (e) { /* autoplay bloqueado: silêncio, sem erro */ }
+    },
+    arm: function () {
+      if (this.armed || this.played) return;
+      this.armed = true;
+      var self = this;
+      var once = function () {
+        document.removeEventListener('keydown', once, true);
+        document.removeEventListener('click', once, true);
+        self.play();
+      };
+      document.addEventListener('keydown', once, true);
+      document.addEventListener('click', once, true);
+    }
+  };
+
   var Bus = {
     h: {},
     on: function (n, f) { (this.h[n] = this.h[n] || []).push(f); },
@@ -1669,6 +1716,7 @@
       $('login-server')._onDone = function () { Focus.set($('login-user')); };
       $('login-user')._onDone = function () { Focus.set($('login-pass')); };
       $('login-pass')._onDone = function () { Focus.set($('login-btn')); self.submit(); };
+      bindEyeToggle($('login-pass-eye'), $('login-pass'));
       $('login-btn')._action = function () { self.submit(); };
       if ($('login-demo')) $('login-demo')._action = function () { Demo.enter(); };
       var srv = $('login-server');
@@ -1780,7 +1828,7 @@
     cats: [], catIdx: 0, grid: null, cancel: null, catTimer: null, searchTimer: null, searchSeq: 0, searchQ: '', searchLoading: false, loadSeq: 0,
     lastCats: {}, pendingGridFocus: false, retryFn: null, globalSearch: false, prevSection: 'home', epgTimer: null, numBuf: '', numTimer: null,
     // visão fileiras
-    rows: [], rowIdx: 0, rowsGen: 0, rowQueue: [], rowBusy: 0, heroInfoTimer: null, heroCancel: null, heroKey: null, rowsRetryFn: null,
+    rows: [], rowIdx: 0, rowsGen: 0, rowQueue: [], rowBusy: 0, heroInfoTimer: null, heroTimer: null, heroBgToken: 0, heroCancel: null, heroKey: null, rowsRetryFn: null,
     TITLES: {home: 'Início', movie: 'Filmes', series: 'Séries', live: 'TV ao vivo', fav: 'Favoritos'},
 
     init: function () {
@@ -1798,6 +1846,12 @@
             else self.focusCats();
           };
         })(navs[i]);
+      }
+      var chips = this.el.querySelectorAll('#home-shortcuts .home-chip');
+      for (var ci = 0; ci < chips.length; ci++) {
+        (function (chip) {
+          chip._action = function () { self.setSection(chip.getAttribute('data-go'), true); };
+        })(chips[ci]);
       }
       this.grid = new VirtualGrid($('grid'), {onSelect: function (item) { self.openItem(item); },
         onFocus: function (item) { self.onGridFocus(item); }});
@@ -1896,6 +1950,7 @@
       this.abortRows();
       this.browseFromRows = false;
       this.pendingGridFocus = false;
+      $('home-shortcuts').classList.toggle('hidden', sec !== 'home');
       if (sec === 'home') { this.setView('rows'); this.buildHomeRows(focusAfter); return; }
       this.setView('browse');
       this.loadCats(focusAfter);
@@ -1907,7 +1962,7 @@
       this.rowQueue = []; this.rowBusy = 0;
       for (var i = 0; i < this.rows.length; i++) this.rows[i].el = null;
       $('rows-track').innerHTML = '';
-      clearTimeout(this.heroInfoTimer);
+      clearTimeout(this.heroInfoTimer); clearTimeout(this.heroTimer); this.heroBgToken++;
       if (this.heroCancel) { this.heroCancel.cancel(); this.heroCancel = null; }
     },
     rowsState: function (kind, msg, retry) {
@@ -1940,13 +1995,13 @@
       this.setTrackY();
       this.resetHero();
       var cont = this.homeContinueItems(), fav = Store.favItems('all');
-      if (cont.length) this.rows.push(this.specialRow('continue', cont, 15));
-      if (fav.length) this.rows.push(this.specialRow('fav', fav, 15));
+      if (cont.length) this.rows.push(this.specialRow('continue', cont, 12));
+      if (fav.length) this.rows.push(this.specialRow('fav', fav, 12));
       var defs = [{secType: 'movie', title: 'Filmes recentes'}, {secType: 'series', title: 'Séries recentes'},
                   {secType: 'live', title: 'Canais ao vivo'}];
       for (var i = 0; i < defs.length; i++) {
         this.rows.push({kind: 'home-cat', key: 'home-' + defs[i].secType, secType: defs[i].secType,
-          title: defs[i].title, catId: null, count: null, items: null, state: 'idle', focus: 0, el: null, limit: 15});
+          title: defs[i].title, catId: null, count: null, items: null, state: 'idle', focus: 0, el: null, limit: 12});
       }
       this.hideRowsState();
       this.renderRows();
@@ -2031,7 +2086,7 @@
     },
     // Só as fileiras próximas da atual existem no DOM (virtualização vertical).
     renderRows: function () {
-      var a = Math.max(0, this.rowIdx - 1), b = Math.min(this.rows.length - 1, this.rowIdx + 3), track = $('rows-track'), i, r;
+      var a = Math.max(0, this.rowIdx - 1), b = Math.min(this.rows.length - 1, this.rowIdx + 2), track = $('rows-track'), i, r;
       for (i = 0; i < this.rows.length; i++) {
         r = this.rows[i];
         if (i < a || i > b) { if (r.el) { if (r.el.parentNode) r.el.parentNode.removeChild(r.el); r.el = null; } continue; }
@@ -2040,7 +2095,7 @@
         r.el.classList.toggle('current', i === this.rowIdx);
       }
       this.setTrackY();
-      for (i = this.rowIdx; i <= Math.min(this.rows.length - 1, this.rowIdx + 4); i++) this.requestRow(this.rows[i]);
+      for (i = this.rowIdx; i <= Math.min(this.rows.length - 1, this.rowIdx + 1); i++) this.requestRow(this.rows[i]);
       if (this.rowIdx > 0) this.requestRow(this.rows[this.rowIdx - 1]);
     },
     createRowEl: function () {
@@ -2111,7 +2166,7 @@
       var off = Math.min(Math.max(0, r.focus - 1), Math.max(0, n - vis));
       var t = 'translate3d(' + (-off * ROW_STEP) + 'px,0,0)';
       r.el._track.style.webkitTransform = t; r.el._track.style.transform = t;
-      for (var k = Math.max(0, off - 1); k < Math.min(n, off + vis + 2); k++) { if (cards[k]._want !== undefined) setCardImg(cards[k], cards[k]._want); }
+      for (var k = Math.max(0, off - 1); k < Math.min(n, off + vis + 1); k++) { if (cards[k]._want !== undefined) setCardImg(cards[k], cards[k]._want); }
     },
     onRowFocus: function (r, i) {
       var idx = this.rows.indexOf(r);
@@ -2204,7 +2259,7 @@
         this.refillRow(r);
         return;
       }
-      this.rows.splice(pos, 0, this.specialRow(kind, items, this.section === 'home' ? 15 : ROW_PREVIEW));
+      this.rows.splice(pos, 0, this.specialRow(kind, items, this.section === 'home' ? 12 : ROW_PREVIEW));
       var inRows = this.zoneOf(Focus.cur) === 'rows';
       if (pos <= this.rowIdx && this.rows.length > 1 && inRows) this.rowIdx++;   // mantém o foco na mesma fileira
       this.renderRows();
@@ -2232,22 +2287,61 @@
 
     // ---------------------------------------------------------------- destaque (hero)
     resetHero: function () {
+      clearTimeout(this.heroTimer);
       this.heroKey = null;
       this.setHero({kicker: '', title: this.TITLES[this.section], meta: '', plot: '', bg: null});
+    },
+    // Fundo em duas camadas: a nova imagem só aparece depois de carregar e
+    // decodificar; até lá a anterior fica, sem flash na posição errada.
+    setHeroBg: function (url, poster) {
+      var bg = $('hero-bg'), next = $('hero-bg-next'), self = this;
+      if (!next) { bg.style.backgroundImage = url ? 'url("' + String(url).replace(/"/g, '%22') + '")' : 'none'; bg.className = poster ? 'poster' : ''; bg._url = url || ''; return; }
+      if (bg._url === (url || '')) return;
+      var token = ++this.heroBgToken;
+      if (!url) {
+        bg._url = ''; bg.style.backgroundImage = 'none'; bg.className = '';
+        next.style.opacity = '0'; next._url = '';
+        return;
+      }
+      var show = function () {
+        if (token !== self.heroBgToken) return;
+        next.className = poster ? 'poster' : '';
+        next.style.backgroundImage = 'url("' + String(url).replace(/"/g, '%22') + '")';
+        next._url = url;
+        next.style.opacity = '1';
+        setTimeout(function () {
+          if (token !== self.heroBgToken) return;
+          bg.className = next.className;
+          bg.style.backgroundImage = next.style.backgroundImage;
+          bg._url = url;
+          next.style.opacity = '0';
+        }, 280);
+      };
+      if (typeof Image === 'undefined') { show(); return; }
+      var im = new Image();
+      try { im.decoding = 'async'; } catch (e) {}
+      im.onload = function () {
+        if (im.decode) { var pr = im.decode(); if (pr && pr.then) { pr.then(show, show); return; } }
+        show();
+      };
+      im.onerror = function () { /* mantém o fundo anterior */ };
+      im.src = url;
     },
     setHero: function (h) {
       $('hero-kicker').textContent = h.kicker || '';
       $('hero-title').textContent = h.title || '';
       $('hero-meta').textContent = h.meta || '';
       $('hero-plot').textContent = h.plot || '';
-      var bg = $('hero-bg'), url = h.bg || '';
-      if (bg._url !== url) {
-        bg._url = url;
-        bg.style.backgroundImage = url ? 'url("' + String(url).replace(/"/g, '%22') + '")' : 'none';
-      }
-      bg.className = h.poster ? 'poster' : '';
+      this.setHeroBg(h.bg || '', !!h.poster);
     },
+    // Debounce: navegando rápido pelas setas, o destaque só troca quando o
+    // foco para (~200 ms), sem trabalho de imagem/texto a cada tecla.
     updateHero: function (r, i) {
+      var self = this;
+      clearTimeout(this.heroTimer);
+      this.heroTimer = setTimeout(function () { self.applyHero(r, i); }, 200);
+    },
+    applyHero: function (r, i) {
       clearTimeout(this.heroInfoTimer);
       var it = (r.state === 'ready' && r.items && r.items[i]) ? r.items[i] : null;
       if (!it) {
@@ -2271,7 +2365,7 @@
       this.setHero({kicker: r.title, title: it.name, meta: meta.join('   ·   '), plot: '', bg: it.img, poster: true});
       var self = this;
       // Detalhes (sinopse, banner) só depois que o foco "para" no item.
-      this.heroInfoTimer = setTimeout(function () { self.loadHeroInfo(it, key, r.title); }, 650);
+      this.heroInfoTimer = setTimeout(function () { self.loadHeroInfo(it, key, r.title); }, 550);
     },
     loadHeroInfo: function (it, key, kicker) {
       var self = this;
@@ -2668,12 +2762,22 @@
           if (code === KEY.UP || code === KEY.DOWN) { Focus.move(DIRS[code], $('sidebar')); return true; }
           if (isBack(code)) { askExit(); return true; }
           return false;
+        case 'shortcuts':
+          if (code === KEY.LEFT || code === KEY.RIGHT) { Focus.move(DIRS[code], $('home-shortcuts')); return true; }
+          if (code === KEY.DOWN || isBack(code)) { this.focusRowCard(); return true; }
+          if (code === KEY.UP) return true;
+          return false;
         case 'rows':
           r = this.rows[this.rowIdx];
           var n = r && r.el ? r.el._cards.length : 0;
           if (code === KEY.LEFT) { if (r && r.focus > 0) { r.focus--; this.focusRowCard(); } else this.focusNav(); return true; }
           if (code === KEY.RIGHT) { if (r && r.focus < n - 1) { r.focus++; this.focusRowCard(); } return true; }
-          if (code === KEY.UP) { this.moveRow(-1); return true; }
+          if (code === KEY.PAGE_DOWN && r && n) { r.focus = n - 1; this.focusRowCard(); return true; }
+          if (code === KEY.PAGE_UP && r && n) { r.focus = 0; this.focusRowCard(); return true; }
+          if (code === KEY.UP) {
+            if (this.rowIdx === 0 && this.section === 'home') { var chip = $('home-shortcuts').querySelector('.home-chip'); if (chip) Focus.set(chip); return true; }
+            this.moveRow(-1); return true;
+          }
           if (code === KEY.DOWN) { this.moveRow(1); return true; }
           if (isBack(code)) {
             if (this.rowIdx > 0) { this.rowIdx = 0; this.renderRows(); this.focusRowCard(); }
@@ -3679,6 +3783,23 @@
   };
 
 
+  function settingsNavIndex(count, current, dir) {
+    if (!count) return -1;
+    if (current < 0) return dir > 0 ? 0 : count - 1;
+    return clamp(current + dir, 0, count - 1);
+  }
+  var EYE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  var EYE_OFF_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c6.5 0 10 6 10 6a17.6 17.6 0 0 1-3.2 3.7M6.6 7.3A16.9 16.9 0 0 0 2 12s3.5 6 10 6c1.5 0 2.9-.3 4.1-.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  function bindEyeToggle(eye, input) {
+    if (!eye || !input) return;
+    eye.innerHTML = EYE_SVG;
+    eye._action = function () {
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      eye.innerHTML = show ? EYE_OFF_SVG : EYE_SVG;
+      eye.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha');
+    };
+  }
   var Settings = {
     el: null, busy: false,
     init: function () {
@@ -3693,10 +3814,34 @@
       });
     },
     onShow: function () { this.render(false); },
+    // Navegação sequencial pela ordem da página: cima/baixo (e esquerda/
+    // direita fora da edição) percorrem TODOS os itens, inclusive saindo
+    // dos campos de e-mail/senha. A rolagem acompanha via ensureVisible.
+    move: function (dir) {
+      var list = [], nodes = $('settings-content').querySelectorAll('.focusable'), i;
+      for (i = 0; i < nodes.length; i++) if (isFocusable(nodes[i])) list.push(nodes[i]);
+      if (!list.length) return true;
+      var cur = list.indexOf(Focus.cur);
+      if (cur < 0 && document.activeElement) cur = list.indexOf(document.activeElement);
+      var next = list[settingsNavIndex(list.length, cur, dir)];
+      var ae = document.activeElement;
+      if (ae && ae.tagName === 'INPUT' && ae.blur) ae.blur();
+      if (next && next !== Focus.cur) Focus.set(next);
+      else if (next) ensureVisible(next);
+      return true;
+    },
     onKey: function (code) {
+      var ae = document.activeElement;
+      var editing = ae && ae.tagName === 'INPUT' && ae === Focus.cur;
+      if (code === KEY.UP) return this.move(-1);
+      if (code === KEY.DOWN) return this.move(1);
       if (code === KEY.LEFT || code === KEY.RIGHT) {
-        var cur = Focus.cur;
-        if (cur && cur.tagName === 'INPUT') return true;
+        if (editing) return true;   // cursor dentro do texto
+        return this.move(code === KEY.RIGHT ? 1 : -1);
+      }
+      if (isBack(code)) {
+        if (editing) { ae.blur(); return true; }   // 1º Voltar só fecha o teclado
+        return false;                               // 2º Voltar sai da tela
       }
       return false;
     },
@@ -3718,7 +3863,15 @@
       i.setAttribute('autocapitalize', 'off');
       i.setAttribute('autocomplete', 'off');
       if (value) i.value = value;
-      parent.appendChild(i);
+      if (type === 'password') {
+        var wrap = el('div', 'pass-wrap'), eye = el('div', 'pass-eye focusable');
+        eye.setAttribute('data-fid', fid + '-eye');
+        eye.setAttribute('role', 'button');
+        eye.setAttribute('aria-label', 'Mostrar senha');
+        wrap.appendChild(i); wrap.appendChild(eye);
+        bindEyeToggle(eye, i);
+        parent.appendChild(wrap);
+      } else parent.appendChild(i);
       return i;
     },
     msg: function (text, isErr) { var m = $('s-msg'); if (m) { m.textContent = text; m.className = 's-msg' + (isErr ? ' error' : ''); } },
@@ -3907,6 +4060,18 @@
       st.appendChild(stb);
       c.appendChild(st);
 
+      // --- Abertura
+      var op = el('div', 's-card'); op.appendChild(el('h2', '', 'Abertura'));
+      op.appendChild(el('p', 's-text', 'Som curto e original ao abrir o aplicativo. Não pesa: é gerado na hora, sem arquivo.'));
+      var opb = el('div', 's-btns');
+      this.btn(opb, 's-startup-sound', 'Som de abertura: ' + (StartupSound.enabled() ? 'ligado' : 'desligado'), false, function () {
+        StartupSound.setEnabled(!StartupSound.enabled());
+        Toast.show(StartupSound.enabled() ? 'Som de abertura ligado' : 'Som de abertura desligado');
+        self.render(true);
+      });
+      op.appendChild(opb);
+      c.appendChild(op);
+
       // --- Privacidade
       var pv = el('div', 's-card'); pv.appendChild(el('h2', '', 'Privacidade'));
       pv.appendChild(el('p', 's-text',
@@ -3937,7 +4102,7 @@
       c.appendChild(ab2);
 
       var e = fid ? this.el.querySelector('[data-fid="' + fid + '"]') : null;
-      if (e && isFocusable(e)) Focus.set(e, {noScroll: true});
+      if (e && isFocusable(e)) Focus.set(e);
       else { c.scrollTop = 0; Focus.first(c); }
     },
     doAuth: function (signup) {
@@ -4124,9 +4289,10 @@
       // Com o teclado virtual aberto, só tratamos Enter/Voltar/Cima/Baixo.
       if (code === KEY.ENTER || code === KEY.BACK || code === KEY.ESC || code === KEY.UP || code === KEY.DOWN) {
         ev.preventDefault();
+        if (Focus.cur !== ae && findFocusable(ae)) Focus.set(ae, {noScroll: true});
         ae.blur();
         if (code === KEY.ENTER && ae._onDone) ae._onDone();
-        else if (code === KEY.UP || code === KEY.DOWN) handleKey(code);
+        else if (code === KEY.UP || code === KEY.DOWN || code === KEY.BACK || code === KEY.ESC) handleKey(code);
       }
       return;
     }
@@ -4197,6 +4363,7 @@
     } else {
       Screens.replace('login');
     }
+    StartupSound.play();
     // Premium revalida no servidor a cada abertura (Sync.init/selectAccount).
     var daysLeft = Sync.premiumDaysLeft();
     if (daysLeft !== null && daysLeft <= 30) {

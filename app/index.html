@@ -26,7 +26,7 @@
         <input id="login-user" class="focusable" data-fid="l-user" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
       </label>
       <label class="field"><span>Senha</span>
-        <input id="login-pass" class="focusable" data-fid="l-pass" type="password" autocomplete="off">
+        <span class="pass-wrap"><input id="login-pass" class="focusable" data-fid="l-pass" type="password" autocomplete="off"><span id="login-pass-eye" class="pass-eye focusable" data-fid="l-pass-eye" role="button" aria-label="Mostrar senha"></span></span>
       </label>
       <div class="login-actions">
         <div id="login-btn" class="btn btn-primary focusable" data-fid="l-btn">Conectar</div>
@@ -86,6 +86,7 @@
       <div id="rows-view">
         <div id="hero">
           <div id="hero-bg"></div>
+          <div id="hero-bg-next"></div>
           <div class="hero-shade"></div>
           <div class="hero-info">
             <div id="hero-kicker"></div>
@@ -99,6 +100,12 @@
           <div class="spinner"></div>
           <p id="rows-state-msg"></p>
           <div id="rows-retry" class="btn focusable hidden" data-fid="rows-retry">Tentar novamente</div>
+        </div>
+        <div id="home-shortcuts" data-zone="shortcuts">
+          <div class="home-chip focusable" data-fid="home-go-movie" data-go="movie">Filmes</div>
+          <div class="home-chip focusable" data-fid="home-go-series" data-go="series">Séries</div>
+          <div class="home-chip focusable" data-fid="home-go-live" data-go="live">TV ao vivo</div>
+          <div class="home-chip focusable" data-fid="home-go-fav" data-go="fav">Favoritos</div>
         </div>
         <div class="rows-hint">OK abrir  ·  <b class="red">●</b> Favoritos  ·  Voltar topo</div>
       </div>
