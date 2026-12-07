@@ -37,18 +37,16 @@ Considere perguntar antes no 1:1 Q&A do Seller Lounge.
    disclaimer de "sem conteúdo", países (começar só pelo Brasil reduz
    atrito), classificação etária, e-mail de suporte e **URL pública da
    política de privacidade** (`site/privacidade.html` publicada junto com o site/painel na Vercel,
-   root directory `site/` — ainda falta publicar).
+   root directory `site/` — publicado em https://aura-player-alpha.vercel.app/privacidade.html).
 7. Imagens (confirmar tamanhos no formulário vigente):
-   - ícone 400×400 enviado no Seller Lounge (**falta gerar**);
+   - ícone 400×400 enviado no Seller Lounge (gerado em `docs/loja-lg-assets/`);
    - screenshots limpas, sem logos de canais/filmes de terceiros, usando
-     conteúdo de teste legal/fictício (**falta produzir**);
-   - splash 1920×1080 (`splashBackground` no appinfo — **falta gerar a
-     imagem**; hoje o app usa só `splashColor`).
+     conteúdo fictício (produzidas em `docs/loja-lg-assets/`);
+   - splash 1920×1080 gerada em `docs/loja-lg-assets/` (hoje o app usa só `splashColor`).
    No pacote já existem `icon.png` 80×80 e `largeIcon.png` 130×130.
-8. Conta/lista de teste **legal** para o QA conseguir testar sem conteúdo
-   de terceiros sem direitos (**falta preparar** — nunca entregar lista
-   comercial/pirata para teste). Se houver servidor próprio, liberar o
-   acesso do QA da LG (Geo-IP pode reprovar).
+8. QA sem provedor: botão **Ver demonstração** na tela inicial, com
+   catálogo fictício e streams abertos/públicos de teste. Nunca entregar
+   lista comercial/pirata para teste.
 9. Submeter, acompanhar o QA (pretest, function test, content test),
    corrigir e reenviar se necessário. Planejar 3–8 semanas; a LG não
    promete prazo. Atualizações passam por nova aprovação.
@@ -89,11 +87,11 @@ Considere perguntar antes no 1:1 Q&A do Seller Lounge.
 - [ ] Conta Individual Seller criada e termos confirmados
 - [ ] ID `com.amaxsilva.aura.player` registrado igual ao appinfo
 - [ ] `.ipk` 2.0.0 gerado e testado em TV real (antiga e atual)
-- [ ] Ícone 400×400, splash 1920×1080 e screenshots limpas produzidos
-- [ ] Política de privacidade hospedada em URL pública estável
-- [ ] Lista/conta de teste legal para o QA preparada
+- [x] Ícone 400×400, splash 1920×1080 e screenshots limpas produzidos (`docs/loja-lg-assets/`)
+- [x] Política de privacidade hospedada em URL pública estável
+- [x] Modo demonstração para o QA testar sem provedor
 - [ ] UX Scenario e Self Checklist atuais preenchidos com testes reais
-- [ ] Descrição neutra + disclaimer, países, classificação, suporte
+- [ ] Descrição neutra + disclaimer, países e classificação (suporte: costac404@gmail.com; ver `docs/loja-lg-submissao.md`)
 - [x] Backend Premium: projeto Supabase dedicado "Aura Player" criado,
       SQL 001+002+003 aplicados (2026-12-06, tabelas verificadas; banco
       antigo não tocado) e URL/chave novas no app e em `site/config.js`

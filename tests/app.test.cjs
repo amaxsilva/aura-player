@@ -1,0 +1,325 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const source = fs.readFileSync(__dirname+'/../app/app.js','utf8');
+function harness() {
+  const memory = new Map(), pending = [], elements = {}, intervals=new Map(), timeouts=new Map(); let timerId=0;
+  class XHR {
+    open(method,url) {this.method=method;this.url=url;}
+    setRequestHeader() {}
+    send(body) {this.body=body ? JSON.parse(body) : null;pending.push(this);}
+    abort() {if (this.onabort) this.onabort();}
+    done(data,status=200) {this.status=status;this.responseText=JSON.stringify(data);this.onload();}
+  }
+  const localStorage={getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)};
+  const document={readyState:'loading',addEventListener(){},getElementById(id) {
+    return elements[id] ||= {textContent:'',classList:{add(){},remove(){},toggle(){}},style:{}};
+  }};
+  const context=vm.createContext({window:{localStorage,atob:(x)=>Buffer.from(x,'base64').toString('binary')},document,console,Promise,Date,Math,JSON,
+    setTimeout:fn=>{timeouts.set(++timerId,fn);return timerId;},clearTimeout:id=>timeouts.delete(id),setInterval:fn=>{intervals.set(++timerId,fn);return timerId;},clearInterval:id=>intervals.delete(id),XMLHttpRequest:XHR});
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, isAdultCategory:isAdultCategory, decodeB64:decodeB64, Platform:Platform, mapRemoteKey:mapRemoteKey, detectPlatform:detectPlatform, KEY:KEY};})();'),context);
+  const api=context.window.testing;
+  // Testes do motor de sync usam config falsa; o app publicado roda Local (config vazia).
+  api.CONFIG.SUPABASE_URL='https://project.example'; api.CONFIG.SUPABASE_ANON_KEY='public-test-key';
+  api.Sync.afterLogin=()=>Promise.resolve(); // testes de afterLogin restauram o comportamento via protótipo abaixo
+  return {...api,memory,pending,elements,intervals,timeouts,document};
+}
+function account(h,user='alice',server='https://example.com') {
+  const c={server,username:user,password:'private'};h.Xtream.setCreds(c);h.Sync.selectAccount(c);return c;
+}
+function session(h,id='alice') {h.Sync.saveSession({access_token:'access-'+id,refresh_token:'refresh-'+id,expires_in:3600,user:{id,email:id+'@example.com'}});h.Sync.entitlement={active:true,expires_at:new Date(Date.now()+365*86400000).toISOString()};h.Sync._entCheckedAt=Date.now();}
+function favorite(h,id='movie1') {h.Store.toggleFav({type:'movie',id,name:'Filme'});h.Store.flushNow();}
+const tick = () => new Promise(resolve=>setImmediate(resolve));
+
+test('dados legados ficam intactos e não são importados',()=>{
+  const h=harness();h.LS.set('favorites',{old:'preservado'});h.LS.set('sync_pending',{old:1});h.LS.set('sb_session',{access_token:'old'});
+  account(h);assert.equal(Object.keys(h.Store.favs).length,0);assert.equal(h.Sync.session,null);assert.equal(h.LS.get('favorites',{}).old,'preservado');
+});
+test('A e B na mesma TV têm favoritos e pendências separados',()=>{
+  const h=harness();account(h);session(h);favorite(h);
+  h.Store.setProgress({content_type:'movie',content_id:'movie1',position_seconds:123});h.Store.flushNow();
+  const a=h.Sync.scope;account(h,'bob');assert.notEqual(a,h.Sync.scope);assert.equal(h.Store.isFav('movie','movie1'),false);assert.equal(h.Store.getProgress('movie','movie1'),null);assert.equal(h.Sync.pendingCount(),0);
+  favorite(h,'movie2');account(h);assert.equal(h.Store.isFav('movie','movie1'),true);assert.equal(h.Store.isFav('movie','movie2'),false);assert.equal(h.Store.getProgress('movie','movie1').position_seconds,123);assert.equal(h.Sync.pendingCount(),1);
+});
+test('mesmo usuário em outro provedor é outra conta',()=>{
+  const h=harness();account(h);favorite(h);account(h,'alice','https://other.example');assert.equal(h.Store.isFav('movie','movie1'),false);
+});
+test('Premium: login usa e-mail/senha da Conta Aura, sem credencial do serviço',async()=>{
+  const h=harness();account(h);const task=h.Sync.signIn('a@example.com','segredo');
+  assert.equal(h.pending.length,1);assert.match(h.pending[0].url,/auth\/v1\/token\?grant_type=password$/);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.pending[0].body)),{email:'a@example.com',password:'segredo'});
+  h.pending[0].done({access_token:'a',refresh_token:'r',expires_in:3600,user:{id:'uid',email:'a@example.com'}});
+  await task;assert.equal(h.Sync.session.user.id,'uid');
+});
+test('Local sem Premium não chama o Supabase ao favoritar',()=>{
+  const h=harness();account(h);favorite(h);
+  assert.equal(h.Sync.active(),false);assert.equal(h.Sync.pendingCount(),0);assert.equal(h.pending.length,0);
+  assert.equal(h.Store.isFav('movie','movie1'),true);
+});
+test('pull atrasado de A não mescla favoritos em B',async()=>{
+  const h=harness();account(h);session(h);const sid=h.Xtream.sourceId;const task=h.Sync.pullAll();await tick();const old=[...h.pending];account(h,'bob');for(const r of old)r.done([{source_id:sid,content_type:'movie',content_id:'secret',client_updated_at:new Date().toISOString()}]);await task;assert.equal(Object.keys(h.Store.favs).length,0);
+});
+test('troca entre lotes não envia favoritos de A com sessão B',async()=>{
+  const h=harness();account(h);session(h);favorite(h);const key=h.Store.setProgress({content_type:'movie',content_id:'movie1',position_seconds:30});h.Sync.enqueue('progress',key);
+  const task=h.Sync.flush(true);await tick();await tick();await tick();const first=h.pending[0];assert.match(first.url,/sync_watch_history$/);first.done(1);account(h,'bob');session(h,'bob');await task;assert.equal(h.pending.length,1);assert.equal(h.Sync.pendingCount(),0);
+});
+test('refresh atrasado não restaura sessão da conta anterior',async()=>{
+  const h=harness();account(h);session(h);h.Sync.session.expires_at=0;const task=h.Sync.token(false);const old=h.pending[0];account(h,'bob');await assert.rejects(task);assert.equal(h.Sync.session.user.id,'alice');
+});
+test('sem Premium ativo, flush não envia nada e dado fica local',async()=>{
+  const h=harness();account(h);session(h);h.Sync.entitlement={active:false};favorite(h);
+  await h.Sync.flush(true);assert.equal(h.pending.length,0);assert.equal(h.Store.isFav('movie','movie1'),true);
+  assert.equal(h.Sync.planLabel(),'Local (grátis)');
+});
+test('entitlement expirado volta ao Local sem apagar dados da TV',()=>{
+  const h=harness();account(h);session(h);favorite(h);
+  h.Sync.entitlement={active:true,expires_at:new Date(Date.now()-1000).toISOString()};
+  assert.equal(h.Sync.isPremium(),false);assert.equal(h.Sync.active(),false);
+  assert.equal(h.Store.isFav('movie','movie1'),true);
+});
+test('reconectar carrega dados remotos para a sessão correta',async()=>{
+  const h=harness();account(h);session(h);const sid=h.Xtream.sourceId;const task=h.Sync.pullAll(true);await tick();await tick();await tick();h.pending[0].done([]);h.pending[1].done([{source_id:sid,content_type:'movie',content_id:'cloud',title:'Nuvem',client_updated_at:new Date().toISOString(),is_deleted:false}]);assert.equal(await task,true);assert.equal(h.Store.isFav('movie','cloud'),true);
+});
+test('ícone SVG no botão e ação próximo episódio foram preservados',()=>{
+  const html=fs.readFileSync(__dirname+'/../app/index.html','utf8');assert.match(html, /id="p-next-ep"[^>]*>Próximo episódio <svg/);assert.doesNotMatch(html,/Próximo episódio ▸/);
+  const h=harness();h.Player.ctx={type:'episode',episodes:[{id:'1'},{id:'2'}],epIndex:0};assert.equal(h.Player.nextEp().id,'2');h.Player.ctx.epIndex=1;assert.equal(h.Player.nextEp(),null);
+});
+
+
+test('SHA-256 local é compatível com vetores e UTF-8 do Node',()=>{
+ const h=harness(), crypto=require('node:crypto');
+ for(const x of ['', 'abc', 'a'.repeat(55),'a'.repeat(56),'a'.repeat(64),'a'.repeat(1000),'usuário 🎬 senha'])
+  assert.equal(h.syncLocalHash(x),crypto.createHash('sha256').update(x).digest('hex'));
+});
+test('senha alterada não reutiliza sessão, favoritos ou fila da senha anterior',()=>{
+ const h=harness(),c=account(h);session(h);favorite(h);const old=h.Sync.scope;
+ const next={...c,password:'different'};h.Xtream.setCreds(next);h.Sync.selectAccount(next);
+ assert.notEqual(h.Sync.scope,old);assert.equal(h.Sync.session.user.id,'alice');assert.equal(h.Sync.pendingCount(),0);assert.equal(h.Store.isFav('movie','movie1'),false);
+ account(h);assert.equal(h.Store.isFav('movie','movie1'),true);assert.equal(h.Sync.session.user.id,'alice');
+ assert.ok([...h.memory.keys()].every(k=>!k.includes('private')&&!k.includes('different')));
+});
+test('upgrade importa saves v2 sem owner uma única vez; nunca importa tokens',()=>{
+ const h=harness();const c={server:'https://example.com',username:'alice',password:'private'};
+ h.Xtream.setCreds(c);const old='v2.'+encodeURIComponent(JSON.stringify([c.server,c.username]))+'.';
+ h.LS.set(old+'favorites',{old:{source_id:h.Xtream.sourceId,content_type:'movie',content_id:'old'}});
+ h.LS.set(old+'session',{access_token:'old',refresh_token:'old',user:{id:'v2'}});
+ h.Sync.selectAccount(c,true);assert.equal(h.Store.isFav('movie','old'),false);assert.equal(Object.keys(h.Store.favs).length,1);assert.equal(h.Sync.session,null);
+ const changed={...c,password:'changed'};h.Xtream.setCreds(changed);h.Sync.selectAccount(changed,true);assert.equal(Object.keys(h.Store.favs).length,0);
+ assert.ok(h.LS.get(old+'favorites',null));
+});
+test('upgrade não importa dados locais vinculados a outro UUID',()=>{
+ const h=harness(),c={server:'https://example.com',username:'alice',password:'private'},old='v2.'+encodeURIComponent(JSON.stringify([c.server,c.username]))+'.';
+ h.LS.set(old+'owner','old-uid');h.LS.set(old+'favorites',{old:{}});h.Xtream.setCreds(c);h.Sync.selectAccount(c,true);assert.equal(Object.keys(h.Store.favs).length,0);
+});
+test('Premium: código de ativação e recuperação usam RPC/auth do banco dedicado',async()=>{
+  const h=harness();account(h);session(h);h.Sync.entitlement={active:false};
+  const t=h.Sync.redeemCode('CODIGO-123');await tick();await tick();await tick();
+  assert.match(h.pending[0].url,/rpc\/redeem_activation_code$/);
+  h.pending[0].done({active:true});await tick();await tick();await tick();
+  assert.match(h.pending[1].url,/rpc\/my_entitlement$/);
+  h.pending[1].done({active:true,expires_at:new Date(Date.now()+86400000).toISOString()});
+  await t;assert.equal(h.Sync.isPremium(),true);
+});
+test('sessão Premium válida é reutilizada sem novo login',async()=>{
+  const h=harness();account(h);session(h);
+  assert.equal(await h.Sync.token(false),'access-alice');assert.equal(h.pending.length,0);
+});
+test('app continua ES5 e contrato Premium preservado',()=>{
+ require('acorn').parse(source,{ecmaVersion:5});
+ assert.doesNotMatch(source,/iptv-login/);assert.match(source,/my_entitlement/);assert.match(source,/mispwjrqhqpplokokalr/);
+ assert.match(source,/NEXT_EPISODE_NOTICE_SECONDS: 120/);assert.match(fs.readFileSync(__dirname+'/../app/index.html','utf8'),/data-section="home"/);
+});
+
+test('falha ao buscar saves Premium aparece no status',async()=>{
+ const h=harness();account(h);session(h);
+ const p=h.Sync.pullAll(true);await tick();await tick();await tick();assert.equal(h.pending.length,2);
+ for(const r of h.pending)r.done({message:'permission denied'},403);
+ assert.equal(await p,false);assert.equal(h.Sync.status,'error');assert.ok(h.Sync.lastError);
+});
+
+
+test('ocultar filme e série mantém o progresso e isola a conta local',()=>{
+ const h=harness();account(h);
+ h.Store.setProgress({content_type:'movie',content_id:'m1',position_seconds:100,duration_seconds:1000,completed:false,title:'Filme'});
+ h.Store.setProgress({content_type:'episode',content_id:'e1',series_id:'s1',season_number:1,episode_number:2,position_seconds:200,duration_seconds:1000,completed:false});
+ assert.equal(h.Store.continueItems('movie').length,1);assert.equal(h.Store.continueItems('series').length,1);
+ h.Store.setContinueHidden('movie','m1',true);h.Store.setContinueHidden('series','s1',true);h.Store.flushNow();
+ assert.equal(h.Store.continueItems('movie').length,0);assert.equal(h.Store.continueItems('series').length,0);
+ assert.equal(h.Store.getProgress('movie','m1').position_seconds,100);assert.equal(h.Store.getProgress('episode','e1').completed,false);
+ account(h,'bob');assert.equal(h.Store.isContinueHidden('movie','m1'),false);
+ account(h);assert.equal(h.Store.isContinueHidden('movie','m1'),true);
+ h.Store.setContinueHidden('movie','m1',false);assert.equal(h.Store.continueItems('movie').length,1);
+});
+test('remover de Continuar é preferência local, sem fila Premium',async()=>{
+ const h=harness();account(h);session(h);h.Store.setContinueHidden('series','s1',true);
+ assert.equal(h.Sync.pendingCount(),0);await h.Sync.flush(true);assert.equal(h.pending.length,0);
+ assert.equal(h.Store.isContinueHidden('series','s1'),true);
+});
+test('preferência remota oculta a série em outra TV e respeita atualização mais recente',()=>{
+ const h=harness();account(h);h.Store.setProgress({content_type:'episode',content_id:'e1',series_id:'s1',position_seconds:100});
+ const row={source_id:h.Xtream.sourceId,content_type:'series',content_id:'s1',is_hidden:true,client_updated_at:'2026-01-01T00:00:00Z'};
+ h.Store.mergeRemote('continue',[row]);assert.equal(h.Store.continueItems('series').length,0);
+ h.Store.setContinueHidden('series','s1',false);h.Store.mergeRemote('continue',[row]);assert.equal(h.Store.isContinueHidden('series','s1'),false);
+});
+test('favoritos ordenam por recentes ou nome conforme preferência',()=>{
+ const h=harness();account(h);
+ h.Store.toggleFav({type:'movie',id:'2',name:'Zebra'});h.Store.toggleFav({type:'movie',id:'1',name:'Água'});
+ for(const k in h.Store.favs)h.Store.favs[k].client_updated_at=h.Store.favs[k].title==='Água'?'2026-01-02T00:00:00Z':'2026-01-01T00:00:00Z';
+ assert.equal(h.Store.favItems('all')[0].name,'Água');
+ h.LS.set('fav_sort','name');assert.equal(h.Store.favItems('all').map(x=>x.name).join(','),'Água,Zebra');
+});
+test('série mostra episódio e progresso da posição mais recente',()=>{
+ const h=harness();account(h);h.Store.setProgress({content_type:'episode',content_id:'e',series_id:'s',season_number:2,episode_number:4,position_seconds:100,duration_seconds:1000});
+ const d=h.Store.progressInfo({type:'series',id:'s'});assert.equal(d.ratio,.1);assert.equal(d.label,'T2 · Ep. 4');
+});
+function countdownHarness(){
+ const h=harness();account(h);h.Player.ctx={type:'episode',id:'1',episodes:[{id:'1'},{id:'2',num:2,season:1}],epIndex:0};
+ h.Player.v={duration:1000,currentTime:939,paused:false,seeking:false};h.Player.state='playing';h.Player.hideOsd=()=>{};h.Player.showOsd=()=>{};
+ return h;
+}
+test('aviso começa faltando 2 min, conta o tempo restante, pausa e avança no fim',()=>{
+ const h=countdownHarness();let next=0;h.Player.playNext=()=>{next++;h.Player.clearTimer('countdown');};
+ h.Player.v.currentTime=879;h.Player.checkCountdown();assert.equal(h.intervals.size,0);
+ h.Player.v.currentTime=880;h.Player.checkCountdown();assert.equal(h.Player.cdLeft,120);
+ const run=()=>h.intervals.get(h.Player.timers.countdown)();h.Player.v.paused=true;run();assert.equal(h.Player.cdLeft,120);
+ h.Player.v.paused=false;h.document.hidden=true;run();assert.equal(h.Player.cdLeft,120);h.document.hidden=false;
+ h.Player.v.currentTime=999;run();assert.equal(h.Player.cdLeft,1);assert.equal(next,0);
+ h.Player.v.currentTime=1000;run();assert.equal(next,1);
+});
+test('cancelar bloqueia nova contagem no episódio e sem próximo não há aviso',()=>{
+ const h=countdownHarness();h.Player.v.currentTime=880;h.Player.checkCountdown();h.Player.cancelCountdown();assert.equal(h.Player.cdCancelled,true);assert.equal(h.intervals.size,0);
+ h.Player.checkCountdown();assert.equal(h.intervals.size,0);h.Player.ctx.epIndex=1;h.Player.cdCancelled=false;h.Player.checkCountdown();assert.equal(h.intervals.size,0);
+});
+test('Próximo imediato marca o episódio concluído no aviso e inicia o seguinte',()=>{
+ const h=countdownHarness();h.Player.v.currentTime=880;h.Player.checkCountdown();let save,started;
+ h.Player.saveProgress=(remote,completed)=>{save={remote,completed};};h.Player.start=ctx=>{started=ctx;};
+ h.Player.playNext();assert.equal(save.completed,true);assert.equal(started.id,'2');assert.equal(started.epIndex,1);assert.equal(h.intervals.size,0);
+});
+test('validade avisa só nos últimos cinco dias com data válida e não vencida',()=>{
+ const h=harness(),now=Date.now(),info=days=>({exp_date:String((now+days*86400000)/1000)});
+ for(const days of [5,3,1])assert.equal(h.ExpiryNotice.due(info(days),now).days,days);
+ for(const i of [info(6),info(-1),{exp_date:'0'},{exp_date:'abc'},{}])assert.equal(h.ExpiryNotice.due(i,now),null);
+});
+test('e-mail de suporte vazio ou inválido não inventa canal; aceita endereço configurado',()=>{
+ const h=harness();assert.equal(h.Support.email(),'costac404@gmail.com');h.CONFIG.SUPPORT_EMAIL='';assert.equal(h.Support.email(),'');h.CONFIG.SUPPORT_EMAIL='invalid';assert.equal(h.Support.email(),'');
+ h.CONFIG.SUPPORT_EMAIL='suporte@example.com';assert.equal(h.Support.email(),'suporte@example.com');
+});
+
+test('aviso de validade aparece uma vez por dia, por conta, e não interrompe o player',()=>{
+ const h=harness();account(h);h.Xtream.userInfo={exp_date:String(Math.floor(Date.now()/1000)+3*86400)};
+ h.Screens.top=()=>h.Home;let notices=0;h.Modal.show=()=>{notices++;};h.Player.ctx=null;
+ const run=()=>{const work=[...h.timeouts.values()];h.timeouts.clear();for(const f of work)f();};
+ h.ExpiryNotice.check();run();assert.equal(notices,1);h.ExpiryNotice.check();run();assert.equal(notices,1);
+ account(h,'bob');h.Player.ctx={type:'episode'};h.ExpiryNotice.check();run();assert.equal(notices,1);
+ h.Player.ctx=null;h.ExpiryNotice.check();run();assert.equal(notices,2);
+ h.Xtream.userInfo={exp_date:String(Math.floor(Date.now()/1000)+30*86400)};h.ExpiryNotice.check();run();assert.equal(notices,2);
+});
+test('aviso agendado da conta antiga não aparece depois de trocar a conta',()=>{
+ const h=harness();account(h);h.Xtream.userInfo={exp_date:String(Math.floor(Date.now()/1000)+86400)};h.Screens.top=()=>h.Home;
+ let notices=0;h.Modal.show=()=>{notices++;};h.ExpiryNotice.check();account(h,'bob');
+ for(const f of h.timeouts.values())f();assert.equal(notices,0);
+});
+
+test('base grade: Local padrão sem sessão, Premium configurado e demonstração isolada',()=>{
+  const info=JSON.parse(fs.readFileSync(__dirname+'/../app/appinfo.json','utf8'));
+  assert.equal(info.id,'com.amaxsilva.aura.player'); assert.equal(info.version,'2.0.0');
+  assert.match(source,/mispwjrqhqpplokokalr\.supabase\.co/); assert.match(source,/Ver demonstração|login-demo/);
+  assert.doesNotMatch(source,/var Profiles|login-profiles/);
+  const h=harness();
+  assert.equal(h.Sync.hasSession(),false);assert.equal(h.Sync.active(),false);
+  assert.equal(h.Demo.response({}).user_info.username,'demonstracao');
+  assert.ok(h.Demo.response({action:'get_vod_streams'}).length>=3);
+  assert.ok(h.Demo.response({action:'get_short_epg',stream_id:9001}).epg_listings.length>=2);
+  assert.match(h.Demo.streamUrl('movie','9101'),/^https:/);
+});
+test('EPG agora/a seguir e categoria adulta',()=>{
+  const h=harness();const now=Math.floor(Date.now()/1000);
+  const line=h.epgLine([{title:'Jornal',start:now-60,end:now+600,now:true},{title:'Filme',start:now+600,end:now+3600,now:false}]);
+  assert.match(line,/Agora: Jornal/);assert.match(line,/A seguir/);
+  assert.equal(h.isAdultCategory('Adultos +18'),true);assert.equal(h.isAdultCategory('Filmes de ação'),false);
+  assert.equal(h.decodeB64(Buffer.from('Programação','utf8').toString('base64')),'Programação');
+});
+test('PIN parental oculta categorias adultas',async()=>{
+  const h=harness();account(h);h.Parental.setPin('1234');h.Parental.unlocked=false;
+  assert.equal(h.Parental.filtering(),true);assert.equal(h.Parental.checkPin('1234'),true);assert.equal(h.Parental.checkPin('0000'),false);
+  h.Catalog.catsRawMem.movie=[{id:'1',name:'Ação'},{id:'2',name:'Adultos'}];h.Catalog.noteAdult('movie',h.Catalog.catsRawMem.movie);
+  assert.equal((await h.Catalog.categories('movie')).map(c=>c.name).join(','),'Ação');
+  assert.deepEqual(h.Catalog.filterAdultItems('movie',[{cat:'1'},{cat:'2'}]).length,1);
+});
+test('episódio assistido manual grava completed e desmarcar preserva regra',()=>{
+  const h=harness();account(h);session(h);
+  const ep={id:'e1',season:1,num:2,title:'Capítulo',dur:1000};
+  h.Store.setEpisodeWatched(ep,{id:'s1',title:'Série',poster:''},true,true);
+  let r=h.Store.getProgress('episode','e1');assert.equal(r.completed,true);assert.equal(r.position_seconds,1000);
+  assert.equal(h.Sync.pendingCount(),1);
+  h.Store.setEpisodeWatched(ep,{id:'s1',title:'Série',poster:''},false,true);
+  r=h.Store.getProgress('episode','e1');assert.equal(r.completed,false);assert.equal(r.position_seconds,0);
+});
+
+test('tela inicial: Início no menu, abre nela e recentes usam uma categoria',()=>{
+  const html=fs.readFileSync(__dirname+'/../app/index.html','utf8');
+  assert.match(html,/data-section="home"[^>]*>[\s\S]*?<span class="lbl">Início<\/span>/);
+  assert.match(source,/setSection\('home', true\)/);
+  assert.doesNotMatch(source,/Porque você assistiu/);
+  const h=harness();
+  assert.equal(h.Home.TITLES.home,'Início');
+  assert.equal(h.recentCategory([{id:'1',name:'Ação'},{id:'2',name:'Lançamentos'}]).id,'2');
+  assert.equal(h.recentCategory([{id:'1',name:'Ação'},{id:'2',name:'Drama'}]).id,'1');
+  assert.equal(h.recentCategory([]),null);
+});
+test('continuar da tela inicial mistura filmes e séries por recência',()=>{
+  const h=harness();account(h);
+  h.Store.setProgress({content_type:'movie',content_id:'m1',position_seconds:100,duration_seconds:1000,title:'Filme'});
+  h.Store.setProgress({content_type:'episode',content_id:'e1',series_id:'s1',season_number:1,episode_number:1,position_seconds:100,duration_seconds:1000,series_title:'Série'});
+  for(const k in h.Store.progress)h.Store.progress[k].client_updated_at=h.Store.progress[k].content_type==='episode'?'2026-01-02T00:00:00Z':'2026-01-01T00:00:00Z';
+  assert.equal(h.Home.homeContinueItems().map(x=>x.type).join(','),'series,movie');
+});
+test('selo de episódio novo: base sem selo, crescimento marca, abrir limpa',()=>{
+  const h=harness();account(h);
+  const eps=n=>Array.from({length:n},(_,i)=>({id:'e'+(i+1),season:1,num:i+1}));
+  assert.equal(h.Store.noteSeriesEpisodes('s1',eps(3),false),false);
+  assert.equal(h.Store.hasNewEpisode('s1'),false);
+  assert.equal(h.Store.noteSeriesEpisodes('s1',eps(4),false),true);
+  assert.equal(h.Store.hasNewEpisode('s1'),true);
+  h.Store.flushNow();
+  assert.equal(h.Store.noteSeriesEpisodes('s1',eps(4),true),false);
+  assert.equal(h.Store.hasNewEpisode('s1'),false);
+  assert.equal(h.Store.noteSeriesEpisodes('s1',eps(4),false),false);
+  account(h,'bob');assert.equal(h.Store.hasNewEpisode('s1'),false);
+});
+
+
+test('Samsung: teclas Tizen normalizam para os códigos internos',()=>{
+  const h=harness();
+  assert.equal(h.mapRemoteKey(10009),h.KEY.BACK);
+  assert.equal(h.mapRemoteKey(10252),h.KEY.PLAY_PAUSE);
+  assert.equal(h.mapRemoteKey(427),h.KEY.CH_UP);
+  assert.equal(h.mapRemoteKey(428),h.KEY.CH_DOWN);
+  assert.equal(h.mapRemoteKey(53),53); // numéricas passam direto
+  assert.equal(h.mapRemoteKey(13),13);
+});
+test('Samsung: detecção de plataforma',()=>{
+  const h=harness();
+  assert.equal(h.detectPlatform({webapis:{avplay:{}}}),'tizen');
+  assert.equal(h.detectPlatform({tizen:{}}),'tizen');
+  assert.equal(h.detectPlatform({webOS:{}}),'webos');
+  assert.equal(h.detectPlatform({}),'browser');
+});
+test('Samsung: sem AVPlay o player usa HTML5 e mídia abstraída segue o vídeo',()=>{
+  const h=harness();
+  assert.equal(h.Platform.isTizen(),false);
+  assert.equal(h.Player.useAvPlay(),false);
+  h.Player.backend='html5';
+  h.Player.v={currentTime:42,duration:600,paused:true};
+  assert.equal(h.Player.mediaTime(),42);
+  assert.equal(h.Player.mediaDuration(),600);
+  assert.equal(h.Player.mediaPaused(),true);
+});
+test('Samsung: backend AVPlay usa posição/duração/pausa próprios',()=>{
+  const h=harness();
+  h.Player.backend='avplay'; h.Player.avPos=77; h.Player.avDur=900; h.Player.avPaused=false;
+  assert.equal(h.Player.mediaTime(),77);
+  assert.equal(h.Player.mediaDuration(),900);
+  assert.equal(h.Player.mediaPaused(),false);
+});

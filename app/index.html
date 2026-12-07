@@ -13,16 +13,14 @@
   <section id="screen-login" class="screen">
     <div class="login-aura"></div>
     <div class="login-left">
-      <div class="brand big">aura<span>.</span></div>
+      <div class="brand big aura-brand"><img class="aura-logo" src="assets/aura-play-mark.png" alt=""><div class="brand-name">aura<span>PLAYER</span></div></div>
       <p class="login-tag">Seus filmes, séries e canais em uma experiência feita para a TV.</p>
-      <p class="login-disclaimer">O Aura Player é um reprodutor neutro: não fornece conteúdo, listas nem assinaturas. Você conecta a fonte do seu próprio provedor licenciado e é responsável por ter direitos sobre ela.</p>
     </div>
     <div class="login-box">
       <h2 class="login-h">Conectar meu serviço</h2>
       <p class="login-sub">URL, usuário e senha fornecidos por quem vende o serviço. Ficam só nesta TV.</p>
-      <div id="login-profiles"></div>
-      <label class="field"><span>URL do serviço</span>
-        <input id="login-server" class="focusable" data-fid="l-server" type="text" placeholder="servidor:porta ou https://servidor" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <label class="field"><span>URL do servidor</span>
+        <input id="login-server" class="focusable" data-fid="l-server" type="text" placeholder="https://servidor:porta" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
       </label>
       <label class="field"><span>Usuário</span>
         <input id="login-user" class="focusable" data-fid="l-user" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
@@ -31,42 +29,51 @@
         <input id="login-pass" class="focusable" data-fid="l-pass" type="password" autocomplete="off">
       </label>
       <div class="login-actions">
-        <div id="login-btn" class="btn btn-primary focusable" data-fid="l-btn" role="button" aria-label="Conectar">Conectar</div>
+        <div id="login-btn" class="btn btn-primary focusable" data-fid="l-btn">Conectar</div>
       </div>
       <p id="login-http-warn" class="status warn hidden">Atenção: este servidor usa HTTP sem criptografia. Usuário e senha trafegam sem proteção nesta rede. Prefira um endereço https:// do seu serviço, se houver.</p>
       <p id="login-status" class="status"></p>
+      <div class="login-actions" style="margin-top:14px">
+        <div id="login-demo" class="btn focusable" data-fid="l-demo" role="button" aria-label="Ver demonstração">Ver demonstração</div>
+      </div>
+      <p class="login-sub" style="margin-top:16px">Player neutro, sem conteúdo embutido: o uso real exige a fonte licenciada do seu próprio serviço. A demonstração usa só conteúdo de exemplo.</p>
+      <p class="login-sub">Privacidade: aura-player-alpha.vercel.app/privacidade.html · Suporte: costac404@gmail.com</p>
     </div>
   </section>
 
   <!-- ===================== HOME ===================== -->
   <section id="screen-home" class="screen">
     <nav id="sidebar" data-zone="nav">
-      <div class="nav-logo"><span class="mark">a</span><span class="word">aura<b>.</b></span></div>
+      <div class="nav-logo"><img class="nav-brand-logo" src="assets/aura-play-mark.png" alt="Aura Player"><span class="word">aura<small>PLAYER</small></span></div>
       <div class="nav-items">
-        <div class="nav-item focusable" data-section="search" data-fid="nav-search" role="button" aria-label="Buscar">
+        <div class="nav-item focusable" data-section="home" data-fid="nav-home">
+          <svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+          <span class="lbl">Início</span>
+        </div>
+        <div class="nav-item focusable" data-section="search" data-fid="nav-search">
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           <span class="lbl">Buscar</span>
         </div>
         <div class="nav-sep"></div>
-        <div class="nav-item focusable" data-section="movie" data-fid="nav-movie" role="button" aria-label="Filmes">
+        <div class="nav-item focusable" data-section="movie" data-fid="nav-movie">
           <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z M4 9h16 M8 5l2 4 M13 5l2 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
           <span class="lbl">Filmes</span>
         </div>
-        <div class="nav-item focusable" data-section="series" data-fid="nav-series" role="button" aria-label="Séries">
+        <div class="nav-item focusable" data-section="series" data-fid="nav-series">
           <svg viewBox="0 0 24 24"><path d="M3 7h18v12H3z M8 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
           <span class="lbl">Séries</span>
         </div>
-        <div class="nav-item focusable" data-section="live" data-fid="nav-live" role="button" aria-label="TV ao vivo">
+        <div class="nav-item focusable" data-section="live" data-fid="nav-live">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4 M16.2 7.8a6 6 0 0 1 0 8.4 M4.9 4.9a10 10 0 0 0 0 14.2 M19.1 4.9a10 10 0 0 1 0 14.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           <span class="lbl">TV ao vivo</span>
         </div>
-        <div class="nav-item focusable" data-section="fav" data-fid="nav-fav" role="button" aria-label="Favoritos">
+        <div class="nav-item focusable" data-section="fav" data-fid="nav-fav">
           <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
           <span class="lbl">Favoritos</span>
         </div>
       </div>
       <div class="nav-bottom">
-        <div class="nav-item focusable" data-section="settings" data-fid="nav-settings" role="button" aria-label="Configurações">
+        <div class="nav-item focusable" data-section="settings" data-fid="nav-settings">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           <span class="lbl">Configurações</span>
           <i id="sync-dot" class="sync-dot s-off"></i>
@@ -93,15 +100,17 @@
           <p id="rows-state-msg"></p>
           <div id="rows-retry" class="btn focusable hidden" data-fid="rows-retry">Tentar novamente</div>
         </div>
-        <div class="rows-hint">OK abrir  ·  <b class="red">●</b> Minha lista  ·  Voltar topo</div>
+        <div class="rows-hint">OK abrir  ·  <b class="red">●</b> Favoritos  ·  Voltar topo</div>
       </div>
 
       <!-- Visão grade (categoria completa, busca, TV ao vivo, Favoritos) -->
       <div id="browse-view" class="hidden">
         <aside id="cat-col">
+          <h1 id="browse-section-title"></h1>
           <div class="search-wrap" data-zone="search">
             <svg class="search-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            <input id="search-input" class="focusable" data-fid="search" type="text" placeholder="Buscar" aria-label="Buscar" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+            <input id="search-input" class="focusable" data-fid="search" type="text" placeholder="Buscar" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+            <div id="search-clear" class="focusable search-clear hidden" data-fid="search-clear" role="button" aria-label="Limpar busca"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></div>
           </div>
           <div id="cat-list" class="scroll-y" data-zone="cats"></div>
         </aside>
@@ -109,8 +118,9 @@
           <header class="grid-head">
             <h2 id="grid-title"></h2>
             <span id="grid-count"></span>
-            <span class="grid-hint"><b class="red">●</b> Minha lista</span>
-          <div id="grid-epg" class="grid-epg"></div>
+            <span id="grid-hint" class="grid-hint"><b class="red">●</b> Favoritos</span>
+            <div id="grid-selected" aria-live="polite"></div>
+            <div id="grid-epg" class="grid-epg"></div>
           </header>
           <div id="grid" class="vgrid" data-zone="grid"></div>
           <div id="grid-state" class="grid-state hidden" data-zone="state">
@@ -174,7 +184,7 @@
           <div id="p-audio" class="pbtn txt focusable hidden" data-fid="p-audio">Áudio</div>
           <div id="p-subs" class="pbtn txt focusable hidden" data-fid="p-subs">Legendas</div>
           <div id="p-fav" class="pbtn txt focusable hidden" data-fid="p-fav">☆ Favoritar</div>
-          <div id="p-next-ep" class="pbtn txt focusable hidden" data-fid="p-next-ep">Próximo episódio ▸</div>
+          <div id="p-next-ep" class="pbtn txt focusable hidden" data-fid="p-next-ep">Próximo episódio <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4l10 8L5 20z M17 4h3v16h-3z" fill="currentColor"/></svg></div>
         </div>
       </div>
     </div>
@@ -184,8 +194,8 @@
       <div id="p-next-name"></div>
       <div id="p-next-count"></div>
       <div class="p-panel-btns">
-        <div id="p-next-now" class="btn btn-primary focusable" data-fid="p-next-now">Assistir agora</div>
-        <div id="p-next-cancel" class="btn focusable" data-fid="p-next-cancel">Cancelar</div>
+        <div id="p-next-now" class="btn btn-primary focusable" data-fid="p-next-now">Próximo episódio</div>
+        <div id="p-next-cancel" class="btn focusable" data-fid="p-next-cancel">Continuar assistindo neste episódio</div>
       </div>
     </div>
 
@@ -207,7 +217,7 @@
     </div>
   </div>
   <div id="toast" class="toast hidden"></div>
-  <div id="boot" class="boot"><div class="brand big">aura<span>.</span></div></div>
+  <div id="boot" class="boot"><div class="brand big aura-brand"><img class="aura-logo" src="assets/aura-play-mark.png" alt=""><div class="brand-name">aura<span>PLAYER</span></div></div></div>
 </div>
 <!-- API Samsung Tizen (AVPlay). Fora da Samsung este arquivo não existe
      e a falha de carga é ignorada: o app usa o vídeo HTML5. -->

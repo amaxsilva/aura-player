@@ -1,7 +1,10 @@
 # Aura Player na TV Samsung (Tizen)
 
 Esta branch (`feature/samsung-tizen`) reaproveita o mesmo
-HTML/CSS/JS da versão LG webOS e adiciona o que a Samsung pede:
+HTML/CSS/JS da base atual em grade (`feature/versao-final-grade-lg`:
+tela inicial Início, Local/Premium, modo demonstração, EPG, PIN
+parental, busca global, episódio assistido e selo de episódio novo)
+e adiciona o que a Samsung pede:
 
 - `app/config.xml` — manifesto Tizen TV (o LG continua lendo o
   `app/appinfo.json`; cada plataforma ignora o arquivo da outra);
@@ -164,9 +167,9 @@ A publicação é pelo **Samsung Apps TV Seller Office**
 - **Risco de conteúdo:** o mesmo da LG. Player genérico passa por
   teste de conteúdo; posicione como player neutro sem conteúdo,
   sem lista/servidor embutido, screenshots limpas (sem marcas,
-  pôsteres ou logos de terceiros) e forneça uma **lista/conta de
-  teste legal** para a equipe de certificação conseguir testar
-  tudo. Sem isso, a reprovação é provável. Não há garantia de
+  pôsteres ou logos de terceiros) e forneça o **modo demonstração** do app ("Ver demonstração",
+  catálogo de exemplo e streams públicos) para a equipe de
+  certificação conseguir testar sem lista nem conta. Sem isso, a reprovação é provável. Não há garantia de
   aprovação.
 - **Cobrança do Premium:** não está integrada. Na loja Samsung,
   qualquer cobrança precisa seguir as regras de billing da
@@ -200,6 +203,6 @@ A publicação é pelo **Samsung Apps TV Seller Office**
 
 ```sh
 node --check app/app.js
-node tests/run.js
+npm test
 sh scripts/build-tizen.sh   # .wgt não assinado, só inspeção
 ```
