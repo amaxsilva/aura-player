@@ -36,6 +36,20 @@ conteúdo embutido: o usuário conecta a fonte licenciada do próprio serviço
   não definido. Preferência de ocultar Continuar não sincroniza (exigiria
   tabela nova no banco dedicado).
 
+## Tela inicial e episódio novo
+
+- O app abre no **Início** (também na demonstração) e o menu lateral tem
+  "Início" para voltar direto: destaque no topo + Continuar assistindo,
+  Favoritos, Filmes recentes, Séries recentes e Canais ao vivo (máx. 15 por
+  fileira, só fileiras com conteúdo). Recentes/ao vivo usam uma categoria por
+  tipo (lançamentos, se houver) reaproveitando cache — sem baixar o catálogo
+  inteiro. Sem fileira "porque você assistiu".
+- **Selo "Novo episódio"**: para até 6 séries favoritadas/em andamento, o app
+  compara a contagem de episódios com a última conhecida nesta TV (base local,
+  verificação preguiçosa e sequencial). Abrir a série limpa o selo. Limitação:
+  depende de o serviço listar os episódios no detalhe da série; na primeira
+  observação não há selo (só cria a base).
+
 ## Testes e pacote
 
 ```sh

@@ -18,7 +18,7 @@ function harness() {
   }};
   const context=vm.createContext({window:{localStorage,atob:(x)=>Buffer.from(x,'base64').toString('binary')},document,console,Promise,Date,Math,JSON,
     setTimeout:fn=>{timeouts.set(++timerId,fn);return timerId;},clearTimeout:id=>timeouts.delete(id),setInterval:fn=>{intervals.set(++timerId,fn);return timerId;},clearInterval:id=>intervals.delete(id),XMLHttpRequest:XHR});
-  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, isAdultCategory:isAdultCategory, decodeB64:decodeB64};})();'),context);
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, isAdultCategory:isAdultCategory, decodeB64:decodeB64};})();'),context);
   const api=context.window.testing;
   // Testes do motor de sync usam config falsa; o app publicado roda Local (config vazia).
   api.CONFIG.SUPABASE_URL='https://project.example'; api.CONFIG.SUPABASE_ANON_KEY='public-test-key';
@@ -128,7 +128,7 @@ test('sessão Premium válida é reutilizada sem novo login',async()=>{
 test('app continua ES5 e contrato Premium preservado',()=>{
  require('acorn').parse(source,{ecmaVersion:5});
  assert.doesNotMatch(source,/iptv-login/);assert.match(source,/my_entitlement/);assert.match(source,/mispwjrqhqpplokokalr/);
- assert.match(source,/NEXT_EPISODE_NOTICE_SECONDS: 120/);assert.doesNotMatch(source,/data-section="home"/);
+ assert.match(source,/NEXT_EPISODE_NOTICE_SECONDS: 120/);assert.match(fs.readFileSync(__dirname+'/../app/index.html','utf8'),/data-section="home"/);
 });
 
 test('falha ao buscar saves Premium aparece no status',async()=>{
@@ -255,4 +255,36 @@ test('episódio assistido manual grava completed e desmarcar preserva regra',()=
   assert.equal(h.Sync.pendingCount(),1);
   h.Store.setEpisodeWatched(ep,{id:'s1',title:'Série',poster:''},false,true);
   r=h.Store.getProgress('episode','e1');assert.equal(r.completed,false);assert.equal(r.position_seconds,0);
+});
+
+test('tela inicial: Início no menu, abre nela e recentes usam uma categoria',()=>{
+  const html=fs.readFileSync(__dirname+'/../app/index.html','utf8');
+  assert.match(html,/data-section="home"[^>]*>[\s\S]*?<span class="lbl">Início<\/span>/);
+  assert.match(source,/setSection\('home', true\)/);
+  assert.doesNotMatch(source,/Porque você assistiu/);
+  const h=harness();
+  assert.equal(h.Home.TITLES.home,'Início');
+  assert.equal(h.recentCategory([{id:'1',name:'Ação'},{id:'2',name:'Lançamentos'}]).id,'2');
+  assert.equal(h.recentCategory([{id:'1',name:'Ação'},{id:'2',name:'Drama'}]).id,'1');
+  assert.equal(h.recentCategory([]),null);
+});
+test('continuar da tela inicial mistura filmes e séries por recência',()=>{
+  const h=harness();account(h);
+  h.Store.setProgress({content_type:'movie',content_id:'m1',position_seconds:100,duration_seconds:1000,title:'Filme'});
+  h.Store.setProgress({content_type:'episode',content_id:'e1',series_id:'s1',season_number:1,episode_number:1,position_seconds:100,duration_seconds:1000,series_title:'Série'});
+  for(const k in h.Store.progress)h.Store.progress[k].client_updated_at=h.Store.progress[k].content_type==='episode'?'2026-01-02T00:00:00Z':'2026-01-01T00:00:00Z';
+  assert.equal(h.Home.homeContinueItems().map(x=>x.type).join(','),'series,movie');
+});
+test('selo de episódio novo: base sem selo, crescimento marca, abrir limpa',()=>{
+  const h=harness();account(h);
+  const eps=n=>Array.from({length:n},(_,i)=>({id:'e'+(i+1),season:1,num:i+1}));
+  assert.equal(h.Store.noteSeriesEpisodes('s1',eps(3),false),false);
+  assert.equal(h.Store.hasNewEpisode('s1'),false);
+  assert.equal(h.Store.noteSeriesEpisodes('s1',eps(4),false),true);
+  assert.equal(h.Store.hasNewEpisode('s1'),true);
+  h.Store.flushNow();
+  assert.equal(h.Store.noteSeriesEpisodes('s1',eps(4),true),false);
+  assert.equal(h.Store.hasNewEpisode('s1'),false);
+  assert.equal(h.Store.noteSeriesEpisodes('s1',eps(4),false),false);
+  account(h,'bob');assert.equal(h.Store.hasNewEpisode('s1'),false);
 });
