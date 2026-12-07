@@ -141,4 +141,71 @@ t('site sem segredo e sem termo antigo na UI nova', function () {
   assert.ok(cfg.indexOf('sb_publishable_') >= 0, 'config.js sem chave publishable');
 });
 
+t('teclas Samsung normalizadas para os códigos internos', function () {
+  assert.strictEqual(app.mapRemoteKey(10009), 461);   // Return -> Back
+  assert.strictEqual(app.mapRemoteKey(10252), 179);   // MediaPlayPause
+  assert.strictEqual(app.mapRemoteKey(427), 33);      // ChannelUp
+  assert.strictEqual(app.mapRemoteKey(428), 34);      // ChannelDown
+  assert.strictEqual(app.mapRemoteKey(415), 415);     // Play já é igual
+  assert.strictEqual(app.mapRemoteKey(13), 13);
+  assert.strictEqual(app.mapRemoteKey(53), 53);       // numérica
+});
+t('detecção de plataforma', function () {
+  assert.strictEqual(app.detectPlatform({webapis: {avplay: {}}}), 'tizen');
+  assert.strictEqual(app.detectPlatform({tizen: {}}), 'tizen');
+  assert.strictEqual(app.detectPlatform({webOS: {}}), 'webos');
+  assert.strictEqual(app.detectPlatform({PalmSystem: {}}), 'webos');
+  assert.strictEqual(app.detectPlatform({}), 'browser');
+  assert.strictEqual(app.detectPlatform(null), 'browser');
+});
+t('episódio assistido manual: marcar, desmarcar e preservar', function () {
+  var ep = {id: '42', num: 3, season: 2, title: 'O Retorno', dur: 2700, ext: 'mkv'};
+  var series = {id: '7', title: 'Série X', poster: 'p.jpg'};
+  var novo = app.episodeWatchedRecord(null, ep, series, true, true);
+  assert.strictEqual(novo.completed, true);
+  assert.strictEqual(novo.position_seconds, 2700);
+  assert.strictEqual(novo.duration_seconds, 2700);
+  assert.strictEqual(novo.series_id, '7');
+  assert.strictEqual(novo.has_next, true);
+  var parcial = {position_seconds: 600, duration_seconds: 2700, completed: false,
+    title: 'T2:E3 · O Retorno', series_title: 'Série X', poster_url: 'p.jpg', container_ext: 'mkv'};
+  var marcado = app.episodeWatchedRecord(parcial, ep, series, true, false);
+  assert.strictEqual(marcado.completed, true);
+  assert.strictEqual(marcado.position_seconds, 2700);
+  assert.strictEqual(marcado.title, 'T2:E3 · O Retorno');
+  var desmarcado = app.episodeWatchedRecord(marcado, ep, series, false, false);
+  assert.strictEqual(desmarcado.completed, false);
+  assert.strictEqual(desmarcado.position_seconds, 0);
+  var parcialMantido = app.episodeWatchedRecord(parcial, ep, series, false, true);
+  assert.strictEqual(parcialMantido.completed, false);
+  assert.strictEqual(parcialMantido.position_seconds, 600);
+  var semDuracao = app.episodeWatchedRecord(null, {id: '9', num: 1, season: 1, title: '', dur: 0}, series, true, false);
+  assert.strictEqual(semDuracao.completed, true);
+  assert.strictEqual(semDuracao.duration_seconds, null);
+});
+t('pacote Samsung: config.xml, AVPlay e script de build', function () {
+  var cfg = fs.readFileSync(path.join(__dirname, '..', 'app', 'config.xml'), 'utf8');
+  assert.ok(cfg.indexOf('AuraPlayer.AuraPlayer') >= 0);
+  assert.ok(cfg.indexOf('version="' + app.APP_VERSION + '"') >= 0);
+  assert.ok(cfg.indexOf('http://tizen.org/privilege/internet') >= 0);
+  assert.ok(cfg.indexOf('http://tizen.org/privilege/tv.inputdevice') >= 0);
+  assert.ok(cfg.indexOf('src="index.html"') >= 0);
+  assert.ok(cfg.toLowerCase().indexOf('iptv') < 0);
+  var html = fs.readFileSync(path.join(__dirname, '..', 'app', 'index.html'), 'utf8');
+  assert.ok(html.indexOf('$WEBAPIS/webapis/webapis.js') >= 0);
+  assert.ok(html.indexOf('application/avplayer') >= 0);
+  var src = fs.readFileSync(path.join(__dirname, '..', 'app', 'app.js'), 'utf8');
+  assert.ok(src.indexOf('webapis.avplay') >= 0);
+  assert.ok(src.indexOf('registerKey') >= 0);
+  assert.ok(src.indexOf('✓ Assistido') >= 0);
+  var build = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-tizen.sh'), 'utf8');
+  assert.ok(build.indexOf('TIZEN_PROFILE') >= 0);
+  assert.ok(build.indexOf('tizen package -t wgt') >= 0);
+  assert.ok(!/password\s*=|senha\s*=/i.test(build), 'script de build com senha');
+  var readme = fs.readFileSync(path.join(__dirname, '..', 'README-SAMSUNG.md'), 'utf8');
+  assert.ok(readme.indexOf('12345') >= 0);
+  assert.ok(readme.indexOf('sdb connect') >= 0);
+  assert.ok(readme.indexOf('DUID') >= 0);
+});
+
 console.log('\n' + passed + ' testes passaram.');

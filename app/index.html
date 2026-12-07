@@ -142,6 +142,7 @@
 
   <!-- ===================== PLAYER ===================== -->
   <section id="screen-player" class="screen">
+    <object id="av-player" type="application/avplayer"></object>
     <video id="video" preload="auto"></video>
     <div id="p-spinner" class="spinner big hidden"></div>
 
@@ -208,6 +209,9 @@
   <div id="toast" class="toast hidden"></div>
   <div id="boot" class="boot"><div class="brand big">aura<span>.</span></div></div>
 </div>
+<!-- API Samsung Tizen (AVPlay). Fora da Samsung este arquivo não existe
+     e a falha de carga é ignorada: o app usa o vídeo HTML5. -->
+<script src="$WEBAPIS/webapis/webapis.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

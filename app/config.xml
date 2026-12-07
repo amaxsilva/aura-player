@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Aura Player — manifesto Tizen TV (Samsung).
+  Fica ao lado do appinfo.json (LG webOS): cada plataforma lê o seu
+  arquivo e ignora o da outra, então o mesmo app/ serve para as duas.
+
+  O package "AuraPlayer" (10 caracteres) e o id abaixo precisam ser
+  mantidos nas próximas versões: é assim que a TV e a loja Samsung
+  reconhecem uma atualização do mesmo aplicativo.
+-->
+<widget xmlns="http://www.w3.org/ns/widgets"
+        xmlns:tizen="http://tizen.org/ns/widgets"
+        id="http://amaxsilva.github.io/aura-player"
+        version="2.0.0"
+        viewmodes="fullscreen">
+  <tizen:application id="AuraPlayer.AuraPlayer"
+                     package="AuraPlayer"
+                     required_version="2.3"/>
+  <tizen:profile name="tv"/>
+  <content src="index.html"/>
+  <feature name="http://tizen.org/feature/screen.size.normal.1920.1080"/>
+  <icon src="icon.png"/>
+  <name>Aura Player</name>
+  <description>Reprodutor de mídia para suas próprias fontes</description>
+  <author href="https://github.com/amaxsilva">Amax</author>
+  <!-- Privilégios mínimos: rede (servidor do usuário e Premium) e
+       teclas do controle remoto Samsung. Nada além disso. -->
+  <tizen:privilege name="http://tizen.org/privilege/internet"/>
+  <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+  <!-- O usuário conecta o próprio servidor, em qualquer endereço. -->
+  <access origin="*" subdomains="true"/>
+  <tizen:setting screen-orientation="landscape"
+                 context-menu="disable"
+                 background-support="disable"
+                 encryption="disable"
+                 install-location="auto"/>
+</widget>

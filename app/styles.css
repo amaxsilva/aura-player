@@ -291,11 +291,23 @@ html, body {
 }
 .tab.selected { color: #06110f; background: #3ee0c5; }
 .tab.focused { background: #fff; color: #07090e; box-shadow: 0 0 0 4px rgba(62,224,197,0.55); }
+.d-ep-hint { margin: 4px 6px 0; font-size: 22px; color: #8c94a8; }
 .d-episodes { margin-top: 20px; }
 .ep {
-  position: relative; margin: 0 0 14px; padding: 22px 30px 22px 120px; border-radius: 16px;
+  position: relative; margin: 0 0 14px; padding: 22px 300px 22px 120px; border-radius: 16px;
   background: rgba(255,255,255,0.045); max-width: 1500px; cursor: pointer;
 }
+.ep-badge {
+  display: inline-block; margin-left: 18px; padding: 3px 14px; border-radius: 999px;
+  background: rgba(62,224,197,0.16); color: #3ee0c5; font-size: 20px; font-weight: 800;
+}
+.ep-watch {
+  position: absolute; right: 26px; top: 50%; margin-top: -30px; min-width: 220px; height: 60px;
+  padding: 0 22px; border-radius: 999px; background: rgba(255,255,255,0.10); color: #fff;
+  font-size: 22px; font-weight: 700; line-height: 60px; text-align: center; cursor: pointer;
+}
+.ep-watch.is-watched { background: rgba(62,224,197,0.18); color: #3ee0c5; }
+.ep-watch.focused { background: #fff; color: #07090e; box-shadow: 0 0 0 4px rgba(62,224,197,0.55); }
 .ep-num { position: absolute; left: 30px; top: 22px; width: 70px; font-size: 40px; font-weight: 800; color: #4c5568; }
 .ep-title { font-size: 28px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ep-meta { font-size: 22px; color: #8c94a8; margin-top: 6px; }
@@ -306,6 +318,7 @@ html, body {
 .ep.focused { background: #eef1f7; }
 .ep.focused .ep-title, .ep.focused .ep-num { color: #07090e; }
 .ep.focused .ep-meta, .ep.focused .ep-plot { color: #3a4152; }
+.ep.focused .ep-badge { background: rgba(7,17,15,0.10); color: #067a68; }
 .d-empty { font-size: 26px; color: #8c94a8; }
 
 /* ---------- Configurações ---------- */
@@ -324,6 +337,9 @@ html, body {
 /* ---------- Player ---------- */
 #screen-player { background: #000; }
 #video { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #000; object-fit: contain; }
+#av-player { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #000; display: none; }
+#screen-player.av-active #av-player { display: block; }
+#screen-player.av-active #video { display: none; }
 #p-spinner { position: absolute; left: 915px; top: 495px; }
 #p-osd { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
 .p-top {

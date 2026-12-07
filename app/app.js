@@ -1,10 +1,11 @@
 /*
- * Aura Player — reprodutor de mídia para LG webOS (player neutro:
- * não fornece conteúdo, listas nem assinaturas; o usuário conecta
- * a própria fonte/provedor licenciado)
+ * Aura Player — reprodutor de mídia para LG webOS e Samsung Tizen
+ * (player neutro: não fornece conteúdo, listas nem assinaturas; o
+ * usuário conecta a própria fonte/provedor licenciado)
  * ---------------------------------------------------------------
- * Escrito em ES5 (sem let/const, arrow functions, classes, template
- * strings, fetch ou async/await) para rodar em webOS 3.x+ (Chromium 38+).
+ * Escrito em ES5 para rodar em webOS 3.x+ e em TVs Samsung Tizen.
+ * Na Samsung, o player usa AVPlay quando disponível (HLS/streaming);
+ * nas demais plataformas, usa o elemento de vídeo HTML5.
  *
  * Módulos (nesta ordem no arquivo):
  *   CONFIG, utilitários, Log, LS (localStorage), request (XHR), Bus
@@ -61,10 +62,54 @@
     LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13,
     BACK: 461, ESC: 27, BACKSPACE: 8,
     PLAY: 415, PAUSE: 19, PLAY_PAUSE: 179, STOP: 413, FF: 417, RW: 412,
-    CH_UP: 33, CH_DOWN: 34, PAGE_UP: 33, PAGE_DOWN: 34, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406
+    CH_UP: 33, CH_DOWN: 34, PAGE_UP: 33, PAGE_DOWN: 34, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406,
+    // Códigos próprios do controle Samsung Tizen.
+    TIZEN_RETURN: 10009, TIZEN_PLAY_PAUSE: 10252, TIZEN_CH_UP: 427, TIZEN_CH_DOWN: 428
   };
   var DIRS = {37: 'left', 38: 'up', 39: 'right', 40: 'down'};
   function isBack(code) { return code === KEY.BACK || code === KEY.ESC || code === KEY.BACKSPACE; }
+  // Normaliza as teclas Samsung para os códigos internos já usados no LG.
+  // Play/Pause/Stop/FF/RW e as numéricas já chegam com os mesmos códigos.
+  function mapRemoteKey(code) {
+    if (code === KEY.TIZEN_RETURN) return KEY.BACK;
+    if (code === KEY.TIZEN_PLAY_PAUSE) return KEY.PLAY_PAUSE;
+    if (code === KEY.TIZEN_CH_UP) return KEY.CH_UP;
+    if (code === KEY.TIZEN_CH_DOWN) return KEY.CH_DOWN;
+    return code;
+  }
+  function detectPlatform(win) {
+    win = win || {};
+    if ((win.webapis && win.webapis.avplay) || win.tizen) return 'tizen';
+    if (win.webOS || win.PalmSystem || win.webOSSystem) return 'webos';
+    return 'browser';
+  }
+  var Platform = {
+    name: 'browser',
+    isTizen: function () { return this.name === 'tizen'; },
+    init: function () {
+      this.name = detectPlatform(window);
+      if (!this.isTizen()) return;
+      // Sem registrar, várias teclas de mídia/canal não chegam ao app.
+      try {
+        var input = window.tizen && window.tizen.tvinputdevice;
+        if (!input || typeof input.registerKey !== 'function') return;
+        var wanted = ['MediaPlay', 'MediaPause', 'MediaStop', 'MediaFastForward',
+          'MediaRewind', 'MediaPlayPause', 'ChannelUp', 'ChannelDown',
+          'ColorF0Red', 'ColorF1Green', 'ColorF2Yellow', 'ColorF3Blue'];
+        var supported = null, i;
+        if (typeof input.getSupportedKeys === 'function') {
+          supported = {};
+          var keys = input.getSupportedKeys() || [];
+          for (i = 0; i < keys.length; i++) supported[keys[i].name] = true;
+        }
+        for (i = 0; i < wanted.length; i++) {
+          if (!supported || supported[wanted[i]]) {
+            try { input.registerKey(wanted[i]); } catch (e) { /* tecla ausente neste modelo */ }
+          }
+        }
+      } catch (e) { Log.warn('Registro de teclas Tizen falhou', e); }
+    }
+  };
 
   // =========================================================================
   // Utilitários
@@ -622,6 +667,40 @@
     return starts.concat(rest);
   }
 
+  // Registro de episódio marcado manualmente. Reaproveita o mesmo
+  // formato do progresso (completed já existe no schema Premium, então
+  // sincroniza sem migration nova). Marcar preserva metadados e leva a
+  // posição ao fim conhecido; desmarcar um episódio que estava no fim
+  // volta a posição para zero para não concluir de novo sozinho, mas
+  // preserva um progresso parcial legítimo.
+  function episodeWatchedRecord(prev, ep, series, watched, hasNext) {
+    prev = prev || {};
+    ep = ep || {};
+    series = series || {};
+    var dur = num(prev.duration_seconds) || num(ep.dur) || 0;
+    var pos = num(prev.position_seconds);
+    if (watched) {
+      if (dur > 0) pos = dur;
+    } else if (dur > 0 && pos >= dur * CONFIG.COMPLETE_RATIO) {
+      pos = 0;
+    }
+    return {
+      content_type: 'episode',
+      content_id: String(ep.id),
+      series_id: String(series.id),
+      season_number: ep.season,
+      episode_number: ep.num,
+      position_seconds: Math.round(pos * 10) / 10,
+      duration_seconds: dur ? Math.round(dur) : null,
+      completed: !!watched,
+      title: prev.title || ((ep.season !== undefined ? 'T' + ep.season + ':E' + ep.num : '') + (ep.title ? ' · ' + ep.title : '')),
+      series_title: prev.series_title || series.title || null,
+      poster_url: prev.poster_url || series.poster || null,
+      container_ext: prev.container_ext || ep.ext || null,
+      has_next: hasNext !== undefined ? !!hasNext : prev.has_next
+    };
+  }
+
   // =========================================================================
   // Store — progresso e favoritos locais (fonte imediata da interface)
   // =========================================================================
@@ -675,6 +754,14 @@
       this.progress[k] = rec;
       this.persist();
       return k;
+    },
+    setEpisodeWatched: function (ep, series, watched, hasNext) {
+      var prev = this.getProgress('episode', ep.id);
+      var rec = episodeWatchedRecord(prev, ep, series, watched, hasNext);
+      var k = this.setProgress(rec);
+      this.flushNow();
+      Sync.enqueue('progress', k);
+      return rec;
     },
     seriesRecs: function (seriesId) {
       var out = [], sid = Xtream.sourceId;
@@ -962,7 +1049,7 @@
     registerDevice: function () {
       if (!this.active()) return Promise.resolve();
       return this.rest('POST', 'devices?on_conflict=user_id,device_key',
-        {device_key: this.deviceKey, name: this.deviceName(), platform: 'webos', last_seen_at: nowIso()},
+        {device_key: this.deviceKey, name: this.deviceName(), platform: Platform.name, last_seen_at: nowIso()},
         'resolution=merge-duplicates,return=minimal');
     },
     netStatus: function (err) { return (err && (err.code === 'network' || err.code === 'timeout')) ? 'offline' : 'error'; },
@@ -2525,8 +2612,9 @@
       c.appendChild(wrap);
       if (it.type === 'series') {
         var tabs = el('div', 'd-seasons'); tabs.id = 'd-seasons';
+        var hint = el('p', 'd-ep-hint', 'OK assistir  ·  → marcar como assistido');
         var eps = el('div', 'd-episodes'); eps.id = 'd-episodes';
-        c.appendChild(tabs); c.appendChild(eps);
+        c.appendChild(tabs); c.appendChild(hint); c.appendChild(eps);
         var t = this.seriesTarget();
         this.season = t ? t.ep.season : i.seasons[0];
         this.renderSeasons();
@@ -2633,9 +2721,10 @@
           body.appendChild(el('div', 'ep-title', ep.title || ('Episódio ' + ep.num)));
           var meta = [epLabel(ep)];
           if (ep.durText) meta.push(ep.durText); else if (ep.dur) meta.push(Math.round(ep.dur / 60) + ' min');
-          if (r && r.completed) meta.push('Assistido');
-          else if (r && r.position_seconds >= CONFIG.MIN_RESUME_SECONDS) meta.push('Parou em ' + fmtTime(r.position_seconds));
-          body.appendChild(el('div', 'ep-meta', meta.join('   ·   ')));
+          if (!(r && r.completed) && r && r.position_seconds >= CONFIG.MIN_RESUME_SECONDS) meta.push('Parou em ' + fmtTime(r.position_seconds));
+          var metaEl = el('div', 'ep-meta', meta.join('   ·   '));
+          if (r && r.completed) metaEl.appendChild(el('span', 'ep-badge', '✓ Assistido'));
+          body.appendChild(metaEl);
           if (ep.plot) body.appendChild(el('div', 'ep-plot', ep.plot));
           var dur = (r && r.duration_seconds) || ep.dur;
           if (r && !r.completed && dur && r.position_seconds >= CONFIG.MIN_RESUME_SECONDS) {
@@ -2644,8 +2733,18 @@
             pr.appendChild(bar); body.appendChild(pr);
           }
           e.appendChild(body);
+          var watched = !!(r && r.completed);
+          var toggle = el('div', 'ep-watch focusable' + (watched ? ' is-watched' : ''),
+            watched ? '✓ Assistido' : 'Marcar assistido');
+          toggle.setAttribute('data-fid', 'ep-watch-' + ep.id);
+          toggle.setAttribute('role', 'button');
+          toggle.setAttribute('aria-label', (watched ? 'Desmarcar ' : 'Marcar ') + epLabel(ep) + ' como assistido');
+          toggle._epId = ep.id;
+          toggle._action = function () { self.toggleEpisodeWatched(ep); };
+          e.appendChild(toggle);
           e.setAttribute('role', 'button');
           e.setAttribute('aria-label', epLabel(ep) + ' ' + (ep.title || ''));
+          e._epId = ep.id;
           e._action = function () { self.onEpisode(ep); };
           box.appendChild(e);
         })(list[k]);
@@ -2669,6 +2768,16 @@
       this.renderActions();
       if (this.item.type === 'series') this.renderEpisodes();
       if (curFid) { var e = this.byFid(curFid); if (e && isFocusable(e)) Focus.set(e, {noScroll: true}); }
+    },
+    toggleEpisodeWatched: function (ep) {
+      var r = Store.getProgress('episode', ep.id);
+      var watched = !(r && r.completed);
+      var idx = findIndex(this.info.flat, function (e) { return e.id === ep.id; });
+      Store.setEpisodeWatched(ep, {
+        id: this.item.id, title: this.info.title, poster: this.item.img || this.info.poster
+      }, watched, idx >= 0 && idx < this.info.flat.length - 1);
+      Toast.show(watched ? epLabel(ep) + ' marcado como assistido' : epLabel(ep) + ' desmarcado');
+      this.refreshProgress();
     },
     onEpisode: function (ep) {
       var self = this, r = Store.getProgress('episode', ep.id);
@@ -2707,6 +2816,15 @@
       if (z === 'seasons' && code === KEY.UP) { Focus.set(this.primaryBtn() || this.byFid('d-fav')); return true; }
       if (z === 'seasons' && code === KEY.DOWN) { var f = $('d-episodes').querySelector('.ep'); if (f) Focus.set(f); return true; }
       if (z === 'eps') {
+        if (code === KEY.RIGHT && cur.classList.contains('ep')) {
+          var toggle = cur.querySelector('.ep-watch');
+          if (toggle) Focus.set(toggle);
+          return true;
+        }
+        if (code === KEY.LEFT && cur.classList.contains('ep-watch')) {
+          Focus.set(this.byFid('ep-' + cur._epId));
+          return true;
+        }
         if (code === KEY.LEFT || code === KEY.RIGHT) return true;
         if (code === KEY.UP && cur === $('d-episodes').querySelector('.ep')) { tab = $('d-seasons').querySelector('.tab.selected'); if (tab) Focus.set(tab); return true; }
       }
@@ -2732,6 +2850,7 @@
 
   var Player = {
     el: null, v: null, ctx: null, state: 'idle', url: null, osdVisible: false,
+    backend: 'html5', avPos: 0, avDur: 0, avPaused: true, avFallbackTried: false,
     timers: {}, resumeAt: 0, lastTime: 0, lastSavedPos: -1, lastCompleted: false,
     lastLocalSave: 0, lastRemoteSave: 0, pendingSeek: null, seekCount: 0, recoverCount: 0,
     cdLeft: 0, cdCancelled: false, liveAlt: false, zapIndex: null, numBuf: '',
@@ -2741,6 +2860,7 @@
       v = this.v = $('video');
       function on(ev, fn) {
         v.addEventListener(ev, function (e) {
+          if (self.backend !== 'html5') return;
           if (!self.ctx || !self.url || v.getAttribute('src') !== self.url) return;   // evento de mídia antiga
           fn.call(self, e);
         });
@@ -2784,6 +2904,55 @@
     clearAllTimers: function () { for (var k in this.timers) this.clearTimer(k); },
     markHealthy: function () { var self = this; this.startTimer('healthy', 20000, function () { self.recoverCount = 0; }); },
     active: function () { return !!this.ctx; },
+    // ---- abstração de mídia: HTML5 (LG/navegador) x AVPlay (Samsung) ----
+    av: function () {
+      return (window.webapis && window.webapis.avplay) ? window.webapis.avplay : null;
+    },
+    useAvPlay: function () { return Platform.isTizen() && !!this.av(); },
+    mediaTime: function () {
+      if (this.backend === 'avplay') return this.avPos || 0;
+      return this.v.currentTime || 0;
+    },
+    mediaDuration: function () {
+      if (this.backend === 'avplay') return this.avDur || 0;
+      return this.v.duration;
+    },
+    mediaPaused: function () {
+      if (this.backend === 'avplay') return this.avPaused;
+      return !!this.v.paused;
+    },
+    mediaPlay: function () {
+      if (this.backend === 'avplay') {
+        try { this.av().play(); this.avPaused = false; } catch (e) { Log.warn('AVPlay play falhou', e); }
+        return;
+      }
+      this.tryPlay();
+    },
+    mediaPause: function () {
+      if (this.backend === 'avplay') {
+        try { this.av().pause(); this.avPaused = true; } catch (e) { Log.warn('AVPlay pause falhou', e); }
+        return;
+      }
+      try { this.v.pause(); } catch (e) { Log.warn('pause falhou', e); }
+    },
+    mediaSeek: function (t) {
+      var self = this;
+      if (this.backend === 'avplay') {
+        this.avPos = t;
+        this.lastTime = t;
+        if (this.state !== 'loading') this.setState('seeking');
+        try {
+          this.av().seekTo(Math.round(t * 1000), function () {
+            if (self.state === 'seeking') self.setState(self.avPaused ? 'paused' : 'playing');
+          }, function (err) {
+            Log.warn('AVPlay seek falhou', err);
+            if (self.state === 'seeking') self.setState(self.avPaused ? 'paused' : 'playing');
+          });
+        } catch (e) { Log.warn('AVPlay seek lançou exceção', e); }
+        return;
+      }
+      try { this.v.currentTime = t; } catch (e) { Log.warn('Seek falhou', e); }
+    },
     setState: function (s) {
       this.state = s;
       this.el.setAttribute('data-state', s);
@@ -2798,6 +2967,7 @@
       this.teardown();
       this.ctx = ctx;
       this.liveAlt = false; this.recoverCount = 0; this.cdCancelled = false; this.zapIndex = null;
+      this.avFallbackTried = false;
       this.lastSavedPos = -1; this.lastCompleted = false; this.lastLocalSave = Date.now(); this.lastRemoteSave = Date.now();
       this.lastTime = ctx.startAt || 0;
       $('p-title').textContent = ctx.title || '';
@@ -2816,16 +2986,114 @@
       if (ctx.type === 'live') this.showBanner(ctx.liveItem || {name: ctx.title, img: ctx.poster, num: ''});
     },
     load: function (at) {
-      var c = this.ctx, v = this.v;
+      var c = this.ctx;
       this.resumeAt = c.type === 'live' ? 0 : (at || 0);
       var url = c.type === 'live' ? Xtream.streamUrl('live', c.id, this.liveAlt ? 'ts' : 'm3u8')
         : Xtream.streamUrl(c.type === 'movie' ? 'movie' : 'series', c.id, c.ext);
       this.url = url;
       this.setState('loading');
+      if (this.useAvPlay() && !this.avFallbackTried) this.loadAv(url);
+      else this.loadHtml(url);
+      this.startTimer('stall', CONFIG.LOAD_TIMEOUT_MS, this.onStall);
+    },
+    loadHtml: function (url) {
+      var v = this.v;
+      this.backend = 'html5';
+      this.el.classList.remove('av-active');
       v.setAttribute('src', url);
       try { v.load(); } catch (e) { Log.warn('video.load() falhou', e); }
       this.tryPlay();
-      this.startTimer('stall', CONFIG.LOAD_TIMEOUT_MS, this.onStall);
+    },
+    loadAv: function (url) {
+      var self = this, av = this.av();
+      this.backend = 'avplay';
+      this.avPos = this.resumeAt || 0;
+      this.avDur = 0;
+      this.avPaused = true;
+      this.el.classList.add('av-active');
+      try { av.stop(); } catch (e) { /* ainda não havia reprodução */ }
+      try { av.close(); } catch (e2) { /* idem */ }
+      try {
+        av.open(url);
+        av.setListener({
+          onbufferingstart: function () {
+            if (self.url !== url || self.state === 'loading' || self.state === 'recovering') return;
+            self.setState('buffering');
+            self.startTimer('stall', CONFIG.STALL_TIMEOUT_MS, self.onStall);
+          },
+          onbufferingprogress: function () { /* progresso de buffer: sem UI própria */ },
+          onbufferingcomplete: function () {
+            if (self.url !== url) return;
+            self.clearTimer('stall');
+            if (!self.avPaused && self.state === 'buffering') self.setState('playing');
+          },
+          oncurrentplaytime: function (ms) {
+            if (self.url !== url || !self.ctx) return;
+            self.avPos = num(ms) / 1000;
+            self.onTime();
+          },
+          onevent: function () { /* eventos informativos do AVPlay */ },
+          onerror: function (err) {
+            if (self.url !== url || !self.ctx) return;
+            self.onAvError(err);
+          },
+          onstreamcompleted: function () {
+            if (self.url !== url || !self.ctx) return;
+            if (self.avDur > 0) self.avPos = self.avDur;
+            self.avPaused = true;
+            self.onEnded();
+          },
+          ondrmevent: function () { /* sem DRM neste app */ },
+          onsubtitlechange: function () { /* legendas AVPlay: ver README-SAMSUNG.md */ }
+        });
+        av.setDisplayRect(0, 0, 1920, 1080);
+        if (typeof av.setDisplayMethod === 'function') {
+          try { av.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX'); } catch (e3) { /* modelo sem o método */ }
+        }
+        av.prepareAsync(function () {
+          if (self.url !== url || !self.ctx) return;
+          try { self.avDur = num(av.getDuration()) / 1000; } catch (e4) { self.avDur = 0; }
+          self.clearTimer('stall');
+          self.setState('ready');
+          self.updateBar();
+          self.updateTrackButtons();
+          var start = function () {
+            self.mediaPlay();
+            self.setState('playing');
+            self.markHealthy();
+            self.bumpOsd();
+          };
+          if (self.resumeAt > 0 && (!self.avDur || self.resumeAt < self.avDur - 5)) {
+            var at = self.resumeAt;
+            self.resumeAt = 0;
+            try {
+              av.seekTo(Math.round(at * 1000), start, function () { start(); });
+            } catch (e5) { start(); }
+          } else {
+            self.resumeAt = 0;
+            start();
+          }
+        }, function (err) {
+          if (self.url !== url || !self.ctx) return;
+          self.onAvError(err);
+        });
+      } catch (e) {
+        Log.warn('AVPlay não abriu; tentando vídeo HTML5', e);
+        this.avFallbackTried = true;
+        this.loadHtml(url);
+      }
+    },
+    onAvError: function (err) {
+      Log.warn('Erro AVPlay (tipo ' + this.ctx.type + ')', err);
+      if (this.ctx.type === 'live' && !this.liveAlt) { this.liveAlt = true; this.load(0); return; }
+      if (this.recoverCount < 2) { this.recoverCount++; this.recover(); return; }
+      if (!this.avFallbackTried) {
+        // Último recurso: alguns formatos VOD tocam no HTML5 da Samsung.
+        this.avFallbackTried = true;
+        this.load(this.ctx.type === 'live' ? 0 : this.lastTime);
+        return;
+      }
+      this.showError('Não foi possível reproduzir este conteúdo nesta TV. O formato ou codec pode não ser compatível.');
     },
     tryPlay: function () {
       var p;
@@ -2836,10 +3104,16 @@
       this.clearAllTimers();
       this.pendingSeek = null; this.seekCount = 0;
       this.url = null;
+      if (this.backend === 'avplay' && this.av()) {
+        try { this.av().stop(); } catch (e) { Log.warn('AVPlay stop no encerramento', e); }
+        try { this.av().close(); } catch (e2) { Log.warn('AVPlay close no encerramento', e2); }
+        this.avPaused = true;
+      }
+      this.el.classList.remove('av-active');
       var v = this.v;
-      try { v.pause(); } catch (e) { Log.warn('pause() no encerramento', e); }
+      try { v.pause(); } catch (e3) { Log.warn('pause() no encerramento', e3); }
       v.removeAttribute('src');
-      try { v.load(); } catch (e2) { Log.warn('liberar decodificador', e2); }   // libera o decodificador
+      try { v.load(); } catch (e4) { Log.warn('liberar decodificador', e4); }   // libera o decodificador
       $('p-banner').classList.add('hidden');
     },
     close: function () {
@@ -2874,7 +3148,7 @@
       this.updateTrackButtons();
     },
     onTime: function () {
-      var v = this.v, t = v.currentTime;
+      var t = this.mediaTime();
       if (t > 0) this.lastTime = t;
       if (this.osdVisible && this.pendingSeek === null) this.updateBar();
       if (this.ctx.type === 'live') return;
@@ -2935,13 +3209,14 @@
       $('p-error').classList.add('hidden');
       this.recoverCount = 0;
       this.liveAlt = false;
+      this.avFallbackTried = false;
       this.load(this.ctx.type === 'live' ? 0 : this.lastTime);
     },
     // ---- progresso ----
     saveProgress: function (remote, forceCompleted) {
       var c = this.ctx;
       if (!c || c.type === 'live') return;
-      var v = this.v, pos = v.currentTime || this.lastTime || 0, dur = v.duration;
+      var pos = this.mediaTime() || this.lastTime || 0, dur = this.mediaDuration();
       if (!isFinite(dur) || dur <= 0) dur = c.durationHint || 0;
       if (pos <= 0 && !forceCompleted) return;
       var completed = !!forceCompleted || (dur > 0 && pos >= dur * CONFIG.COMPLETE_RATIO);
@@ -2966,10 +3241,10 @@
       return c.episodes[c.epIndex + 1] || null;
     },
     checkCountdown: function () {
-      var c = this.ctx, v = this.v;
+      var c = this.ctx;
       if (c.type !== 'episode' || this.cdCancelled || this.timers.countdown || !this.nextEp()) return;
-      var d = v.duration;
-      if (isFinite(d) && d > 60 && d - v.currentTime <= CONFIG.NEXT_EPISODE_COUNTDOWN && !v.paused) this.startCountdown();
+      var d = this.mediaDuration();
+      if (isFinite(d) && d > 60 && d - this.mediaTime() <= CONFIG.NEXT_EPISODE_COUNTDOWN && !this.mediaPaused()) this.startCountdown();
     },
     startCountdown: function () {
       var self = this, n = this.nextEp();
@@ -3031,7 +3306,7 @@
       if (Focus.cur && $('p-osd').contains(Focus.cur)) Focus.clear();
     },
     updateBar: function () {
-      var v = this.v, d = v.duration, t = this.pendingSeek !== null ? this.pendingSeek : v.currentTime;
+      var v = this.v, d = this.mediaDuration(), t = this.pendingSeek !== null ? this.pendingSeek : this.mediaTime();
       if (isFinite(d) && d > 0) {
         var pct = clamp(t / d, 0, 1) * 100;
         $('p-fill').style.width = pct + '%';
@@ -3039,7 +3314,7 @@
         $('p-seek-label').style.left = pct + '%';
         $('p-cur').textContent = fmtTime(t);
         $('p-dur').textContent = fmtTime(d);
-        try { var b = v.buffered; if (b && b.length) $('p-buf').style.width = clamp(b.end(b.length - 1) / d, 0, 1) * 100 + '%'; }
+        try { var b = this.backend === 'html5' ? v.buffered : null; if (b && b.length) $('p-buf').style.width = clamp(b.end(b.length - 1) / d, 0, 1) * 100 + '%'; else $('p-buf').style.width = '0%'; }
         catch (e) { /* buffered indisponível neste momento */ }
       } else {
         $('p-cur').textContent = fmtTime(t);
@@ -3048,11 +3323,11 @@
     },
     // Busca acumulada: vários toques somam e o seek só é aplicado após 800 ms.
     queueSeek: function (delta) {
-      var v = this.v, d = v.duration;
+      var d = this.mediaDuration();
       if (this.ctx.type === 'live' || !isFinite(d) || d <= 0) return;
       this.seekCount++;
       var mult = this.seekCount > 10 ? 6 : (this.seekCount > 5 ? 3 : 1);
-      var base = this.pendingSeek !== null ? this.pendingSeek : v.currentTime;
+      var base = this.pendingSeek !== null ? this.pendingSeek : this.mediaTime();
       this.pendingSeek = clamp(base + delta * mult, 0, Math.max(0, d - 2));
       if (!this.osdVisible) this.showOsd(true);
       Focus.set($('p-bar'));
@@ -3069,17 +3344,22 @@
       var t = this.pendingSeek;
       this.pendingSeek = null; this.seekCount = 0;
       if (this.state === 'ended') this.setState('paused');
-      try { this.v.currentTime = t; } catch (e) { Log.warn('Seek falhou', e); }
+      this.mediaSeek(t);
       this.lastTime = t;
       $('p-seek-label').classList.add('hidden');
       this.saveProgress(false);
     },
     togglePlay: function () {
-      var v = this.v;
       if (this.state === 'error' || this.state === 'loading') return;
-      if (this.state === 'ended') { try { v.currentTime = 0; } catch (e) { Log.warn('Reinício falhou', e); } this.tryPlay(); return; }
-      if (v.paused) this.tryPlay(); else v.pause();
-      this.showOsd(!v.paused);
+      if (this.state === 'ended') { this.mediaSeek(0); this.mediaPlay(); this.setState('playing'); return; }
+      if (this.mediaPaused()) {
+        this.mediaPlay();
+        if (this.backend === 'avplay') this.setState('playing');
+      } else {
+        this.mediaPause();
+        if (this.backend === 'avplay') { this.setState('paused'); this.saveProgress(true); }
+      }
+      this.showOsd(!this.mediaPaused());
     },
     // ---- TV ao vivo ----
     zap: function (delta) {
@@ -3133,6 +3413,13 @@
       return out;
     },
     updateTrackButtons: function () {
+      if (this.backend === 'avplay') {
+        // Áudio/legendas via AVPlay ainda não ligados: botões ocultos
+        // neste backend (fallback documentado no README-SAMSUNG.md).
+        $('p-audio').classList.add('hidden');
+        $('p-subs').classList.add('hidden');
+        return;
+      }
       var a = this.v.audioTracks;
       $('p-audio').classList.toggle('hidden', !(a && a.length > 1));
       $('p-subs').classList.toggle('hidden', !this.subTracks().length);
@@ -3201,8 +3488,8 @@
       }
       // Teclas de mídia funcionam em qualquer estado
       switch (code) {
-        case KEY.PLAY: if (v.paused) this.togglePlay(); else this.showOsd(true); return true;
-        case KEY.PAUSE: if (!v.paused) this.togglePlay(); return true;
+        case KEY.PLAY: if (this.mediaPaused()) this.togglePlay(); else this.showOsd(true); return true;
+        case KEY.PAUSE: if (!this.mediaPaused()) this.togglePlay(); return true;
         case KEY.PLAY_PAUSE: this.togglePlay(); return true;
         case KEY.STOP: this.close(); return true;
         case KEY.FF: this.queueSeek(CONFIG.SEEK_STEP * 3); return true;
@@ -3652,6 +3939,12 @@
   function exitToHome() {
     saveAll();
     Sync.flush(true);
+    if (Platform.isTizen()) {
+      try {
+        window.tizen.application.getCurrentApplication().exit();
+        return;
+      } catch (e) { Log.warn('Saída Tizen falhou', e); }
+    }
     try {
       if (window.webOS && typeof window.webOS.platformBack === 'function') { window.webOS.platformBack(); return; }
     } catch (e) { Log.warn('webOS.platformBack falhou', e); }
@@ -3683,6 +3976,7 @@
   // =========================================================================
   var booting = true;
   function handleKey(code) {
+    code = mapRemoteKey(code);
     if (booting) return true;
     if (Modal.open) return Modal.onKey(code);
     var c = Screens.top();
@@ -3695,7 +3989,7 @@
     return false;
   }
   function onKeyDown(ev) {
-    var code = ev.keyCode, ae = document.activeElement;
+    var code = mapRemoteKey(ev.keyCode), ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) {
       // Com o teclado virtual aberto, só tratamos Enter/Voltar/Cima/Baixo.
       if (code === KEY.ENTER || code === KEY.BACK || code === KEY.ESC || code === KEY.UP || code === KEY.DOWN) {
@@ -3733,6 +4027,7 @@
     window.addEventListener('resize', applyScale);
     window.onerror = function (msg, src, line) { Log.error('Erro não tratado: ' + msg + ' (linha ' + line + ')'); };
 
+    Platform.init();
     LS.migrate();
     Store.load();
     var creds = LS.get('provider_creds', null);
@@ -3753,7 +4048,7 @@
     // Ciclo de vida: ao ir para segundo plano, salva e sincroniza.
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
-        if (Player.active()) { Player.saveProgress(true); try { if (!Player.v.paused) Player.v.pause(); } catch (e) { Log.warn('pause ao ocultar', e); } }
+        if (Player.active()) { Player.saveProgress(true); if (!Player.mediaPaused()) Player.mediaPause(); }
         Store.flushNow();
         Sync.flush(true);
       } else if (Sync.active()) {
@@ -3786,7 +4081,9 @@
       clamp: clamp, isAdultCategory: isAdultCategory, decodeB64: decodeB64,
       normalizeServer: Xtream.normalizeServer, validServer: Xtream.validServer,
       hasScheme: Xtream.hasScheme, searchList: searchList, epgLine: epgLine,
-      parseMovie: parseMovie, parseSeries: parseSeries
+      parseMovie: parseMovie, parseSeries: parseSeries,
+      mapRemoteKey: mapRemoteKey, detectPlatform: detectPlatform,
+      episodeWatchedRecord: episodeWatchedRecord
     };
   }
   if (typeof document !== 'undefined') {

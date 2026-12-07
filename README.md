@@ -1,8 +1,10 @@
 # Aura Player
 
-Reprodutor de mídia para TVs LG webOS, feito para navegar pelo controle remoto
-(inclusive Magic Remote). HTML/CSS/JS puro em ES5, sem dependências, pensado
-para rodar bem também em TVs mais fracas (webOS 3.x+).
+Reprodutor de mídia para TVs LG webOS e Samsung Tizen, feito para navegar
+pelo controle remoto (inclusive Magic Remote). HTML/CSS/JS puro em ES5, sem
+dependências, pensado para rodar bem também em TVs mais fracas (webOS 3.x+).
+Na Samsung, o player usa AVPlay quando disponível; ver
+[README-SAMSUNG.md](README-SAMSUNG.md).
 
 > **Player neutro:** o Aura Player não fornece conteúdo, canais, filmes,
 > séries, listas nem assinaturas. O usuário conecta a fonte do seu próprio
@@ -53,6 +55,10 @@ para rodar bem também em TVs mais fracas (webOS 3.x+).
 - Controle parental com PIN local e ocultação de categorias adultas
 - Player com retomada, próximo episódio com contagem, seek acumulado,
   faixas de áudio/legenda quando a TV expõe, recuperação automática de falhas
+- Episódio de série pode ser marcado/desmarcado manualmente como
+  assistido (selo "✓ Assistido" na lista; seta → sobre o episódio),
+  salvo na TV e sincronizado no Premium pelo campo `completed` já
+  existente — sem migration nova
 - Aviso quando o servidor do provedor usa HTTP sem criptografia;
   sem esquema informado, o app tenta HTTPS antes de cair para HTTP
 - Política de privacidade dentro do app (Configurações → Privacidade)
@@ -62,7 +68,9 @@ para rodar bem também em TVs mais fracas (webOS 3.x+).
 ## Estrutura
 
 ```
-app/            aplicativo webOS (index.html, styles.css, app.js, appinfo.json, ícones)
+app/            aplicativo (index.html, styles.css, app.js, appinfo.json LG,
+                config.xml Samsung, ícones)
+scripts/        build-tizen.sh — empacota o .wgt da Samsung
 site/           site estático: página inicial, privacidade pública e painel do dono
 supabase/       SQL do backend Premium (001 base, 002 entitlements, 003 painel) — já aplicados no banco novo
 docs/           política de privacidade (cópia) e guia da loja LG (docs/loja-lg.md)
@@ -160,6 +168,14 @@ As credenciais do serviço ficam no armazenamento local da TV
 (`localStorage`), que **não é um cofre**: quem tem acesso físico ou de
 desenvolvedor à TV pode lê-las. O PIN parental é um dissuasor doméstico,
 não segurança forte.
+
+## TV Samsung (Tizen)
+
+Port para Samsung reaproveitando o mesmo código: Developer Mode,
+certificado com DUID, envio por `sdb`/`tizen` CLI (equivalente ao
+ares da LG, sem SSH), publicação no Seller Office e limitações
+estão em [README-SAMSUNG.md](README-SAMSUNG.md). Ainda não testado
+numa TV Samsung real.
 
 ## Loja LG
 
