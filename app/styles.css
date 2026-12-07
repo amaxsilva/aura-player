@@ -506,3 +506,16 @@ html, body {
 .vg-track { will-change: transform; }
 .cell.focused .cell-art { will-change: transform; }
 .cell-art img { -webkit-transform: translateZ(0); transform: translateZ(0); }
+
+/* Portes LG/Samsung sobre a base em grade */
+.status.warn, .s-text.warn { color: #ffcf6b; }
+.grid-epg { position: absolute; left: 0; top: 62px; right: 0; font-size: 22px; color: #a7b0c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#p-banner-epg { font-size: 24px; color: #b9c0d2; margin-top: 6px; max-width: 1200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#privacy-content { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; padding: 70px 200px 80px; background: #07090e; }
+.d-ep-hint { margin: 4px 6px 0; font-size: 22px; color: #8c94a8; }
+.ep { padding-right: 300px; }
+.ep-badge { display: inline-block; margin-left: 18px; padding: 3px 14px; border-radius: 999px; background: rgba(62,224,197,0.16); color: #3ee0c5; font-size: 20px; font-weight: 800; }
+.ep-watch { position: absolute; right: 26px; top: 50%; margin-top: -30px; min-width: 220px; height: 60px; padding: 0 22px; border-radius: 999px; background: rgba(255,255,255,0.10); color: #fff; font-size: 22px; font-weight: 700; line-height: 60px; text-align: center; cursor: pointer; }
+.ep-watch.is-watched { background: rgba(62,224,197,0.18); color: #3ee0c5; }
+.ep-watch.focused { background: #fff; color: #07090e; box-shadow: 0 0 0 4px rgba(62,224,197,0.55); }
+.ep.focused .ep-badge { background: rgba(7,17,15,0.10); color: #067a68; }

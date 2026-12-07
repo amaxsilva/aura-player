@@ -25,10 +25,13 @@
   // CONFIGURAÇÃO — preencha antes de empacotar
   // =========================================================================
   var CONFIG = {
+    // Plano Premium (sincronização). O plano Local (grátis) não usa isto:
+    // sem conta Premium ativa, nenhum dado sai da TV para o Supabase.
+    // Projeto Supabase dedicado "Aura Player".
     // Supabase > Project Settings > API. Deixe vazio para usar só localmente.
-    SUPABASE_URL: '', // Local (grátis): sincronização Premium ainda não portada para esta base
+    SUPABASE_URL: 'https://mispwjrqhqpplokokalr.supabase.co',
     // Chave pública "anon" (ou "publishable"). NUNCA coloque a service_role aqui.
-    SUPABASE_ANON_KEY: '',
+    SUPABASE_ANON_KEY: 'sb_publishable_7hE2Wl9yXvQFWGJ7IxUwZA_P-0TSV58',
 
     REQUEST_TIMEOUT_MS: 25000,
     CATALOG_TTL_MS: 6 * 60 * 60 * 1000,      // validade do cache de categorias
@@ -46,14 +49,16 @@
     SEARCH_MAX_RESULTS: 600,
     LOAD_TIMEOUT_MS: 30000,                   // tempo máx. para começar a tocar
     STALL_TIMEOUT_MS: 25000,                  // buffering travado
-    MAX_LOCAL_PROGRESS: 400
+    MAX_LOCAL_PROGRESS: 400,
+    EPG_CACHE_MS: 5 * 60 * 1000,
+    ENTITLEMENT_RECHECK_MS: 10 * 60 * 1000
   };
 
   var KEY = {
     LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13,
     BACK: 461, ESC: 27, BACKSPACE: 8,
     PLAY: 415, PAUSE: 19, PLAY_PAUSE: 179, STOP: 413, FF: 417, RW: 412,
-    CH_UP: 33, CH_DOWN: 34, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406
+    CH_UP: 33, CH_DOWN: 34, PAGE_UP: 33, PAGE_DOWN: 34, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406
   };
   var DIRS = {37: 'left', 38: 'up', 39: 'right', 40: 'down'};
   function isBack(code) { return code === KEY.BACK || code === KEY.ESC || code === KEY.BACKSPACE; }
@@ -131,6 +136,25 @@
   }
   function hostOf(url) { var m = /^https?:\/\/([^\/?#]+)/i.exec(str(url)); return m ? m[1] : str(url); }
   function findIndex(arr, fn) { for (var i = 0; i < arr.length; i++) { if (fn(arr[i], i)) return i; } return -1; }
+  // Categoria adulta pelo nome (controle parental). Conservador: só termos claros.
+  function isAdultCategory(name) {
+    var n = ' ' + normalize(name) + ' ';
+    return / (adult|adulto|adultos|xxx|porn|porno|erotic|erotico|erotica|hentai|18) /.test(n) ||
+           /\+18|18\+/.test(str(name));
+  }
+  // EPG do Xtream vem em base64 (UTF-8). Falha graciosa: devolve o texto cru.
+  function decodeB64(s) {
+    s = str(s);
+    if (!s) return '';
+    try {
+      var bin = window.atob(s.replace(/\s+/g, ''));
+      try { return decodeURIComponent(escape(bin)); } catch (e) { return bin; }
+    } catch (e) { return s; }
+  }
+  function fmtClock(ts) {
+    var d = new Date(num(ts) * 1000);
+    return isFinite(d.getTime()) ? pad(d.getHours()) + ':' + pad(d.getMinutes()) : '';
+  }
 
   var Scale = { s: 1 };
   function applyScale() {
@@ -383,10 +407,11 @@
       if (c) { var base = c.server.toLowerCase() + '|' + c.username; this.sourceId = 'x' + hash32(base) + hash32(base.split('').reverse().join('')); }
       else this.sourceId = null;
     },
-    normalizeServer: function (s) {
+    hasScheme: function (s) { return /^https?:\/\//i.test(str(s).replace(/^\s+/, '')); },
+    normalizeServer: function (s, scheme) {
       s = str(s).replace(/\s+/g, '');
       if (!s) return '';
-      if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+      if (!/^https?:\/\//i.test(s)) s = (scheme || 'https') + '://' + s;
       s = s.replace(/\/(player_api\.php|get\.php|xmltv\.php)(\?.*)?$/i, '');
       s = s.replace(/[?#].*$/, '').replace(/\/+$/, '');
       return s;
@@ -419,11 +444,50 @@
         throw err;
       });
     },
+    // EPG curto (agora/a seguir) do canal ao vivo. Nem todo painel suporta:
+    // quem chama trata a falha e simplesmente não mostra a programação.
+    shortEpg: function (streamId, cancel) {
+      return this.call({action: 'get_short_epg', stream_id: streamId, limit: 4}, cancel).then(function (d) {
+        var list = (d && d.epg_listings) || [], out = [], now = Date.now() / 1000;
+        for (var i = 0; i < list.length; i++) {
+          var e = list[i] || {};
+          var start = num(e.start_timestamp), end = num(e.stop_timestamp);
+          if (!start && e.start) start = Date.parse(str(e.start).replace(' ', 'T')) / 1000;
+          if (!end && e.end) end = Date.parse(str(e.end).replace(' ', 'T')) / 1000;
+          out.push({title: decodeB64(e.title), desc: decodeB64(e.description),
+            start: start, end: end, now: start <= now && (!end || end > now)});
+        }
+        out.sort(function (a, b) { return a.start - b.start; });
+        return out;
+      });
+    },
     streamUrl: function (kind, id, ext) {
       if (Demo.active) return Demo.streamUrl(kind, id);
       var c = this.creds;
       return c.server + '/' + kind + '/' + encodeURIComponent(c.username) + '/' + encodeURIComponent(c.password) + '/' + id + '.' + (ext || 'mp4');
     }
+  };
+
+  // =========================================================================
+  // Parental — PIN local + ocultar categorias adultas.
+  // O PIN é um dissuasor doméstico (hash local), não segurança forte:
+  // quem tem acesso físico/DevMode à TV pode contornar. Documentado.
+  // =========================================================================
+  var Parental = {
+    unlocked: false, dirty: false,
+    cfg: function () { var c = LS.get('parental', null); return (c && typeof c === 'object') ? c : {}; },
+    hasPin: function () { return !!this.cfg().pinHash; },
+    hideAdult: function () { var c = this.cfg(); return c.hideAdult !== false; },
+    filtering: function () { return this.hasPin() && this.hideAdult() && !this.unlocked; },
+    hashPin: function (pin) {
+      var h = 'aura-pin|' + str(pin), i;
+      for (i = 0; i < 200; i++) h = hash32(h + '|' + pin);
+      return h;
+    },
+    setPin: function (pin) { var c = this.cfg(); c.pinHash = this.hashPin(pin); if (c.hideAdult === undefined) c.hideAdult = true; LS.set('parental', c); this.unlocked = true; this.dirty = true; },
+    checkPin: function (pin) { return this.hasPin() && this.cfg().pinHash === this.hashPin(pin); },
+    removePin: function () { var c = this.cfg(); delete c.pinHash; LS.set('parental', c); this.unlocked = false; this.dirty = true; },
+    setHideAdult: function (v) { var c = this.cfg(); c.hideAdult = !!v; LS.set('parental', c); this.dirty = true; }
   };
 
   // =========================================================================
@@ -455,8 +519,9 @@
       series: {cats: 'get_series_categories', list: 'get_series', info: 'get_series_info', idParam: 'series_id'},
       live: {cats: 'get_live_categories', list: 'get_live_streams'}
     },
-    catsMem: {}, listMem: {}, lru: [], allMem: {}, allP: {}, infoMem: {}, infoLru: [], counts: {}, _countT: null,
-    reset: function () { this.catsMem = {}; this.listMem = {}; this.lru = []; this.allMem = {}; this.allP = {}; this.infoMem = {}; this.infoLru = []; this.counts = {}; },
+    catsMem: {}, catsRawMem: {}, adultIds: {}, epgMem: {}, listMem: {}, lru: [], allMem: {}, allP: {}, infoMem: {}, infoLru: [], counts: {}, _countT: null,
+    reset: function () { this.catsMem = {}; this.catsRawMem = {}; this.adultIds = {}; this.epgMem = {}; this.listMem = {}; this.lru = []; this.allMem = {}; this.allP = {}; this.infoMem = {}; this.infoLru = []; this.counts = {}; },
+    invalidateCats: function () { this.catsMem = {}; this.allMem = {}; this.allP = {}; this.listMem = {}; this.lru = []; },
     clearPersisted: function () {
       var sid = Xtream.sourceId, t = ['movie', 'series', 'live'];
       for (var i = 0; i < t.length; i++) { LS.del('cats.' + sid + '.' + t[i]); LS.del('counts.' + sid + '.' + t[i]); }
@@ -480,12 +545,13 @@
       for (var i = 0; i < d.length; i++) { var r = d[i]; if (r && typeof r === 'object') { var s = slim(type, r); if (s.id) out.push(s); } }
       return out;
     },
-    categories: function (type) {
+    categoriesRaw: function (type) {
       var self = this;
-      if (this.catsMem[type]) return Promise.resolve(this.catsMem[type]);
+      if (this.catsRawMem[type]) return Promise.resolve(this.catsRawMem[type]);
       var key = 'cats.' + Xtream.sourceId + '.' + type, cached = LS.get(key, null);
       if (cached && isArr(cached.items) && Date.now() - cached.ts < CONFIG.CATALOG_TTL_MS) {
-        this.catsMem[type] = cached.items;
+        this.catsRawMem[type] = cached.items;
+        this.noteAdult(type, cached.items);
         return Promise.resolve(cached.items);
       }
       return Xtream.call({action: this.A[type].cats}).then(function (d) {
@@ -495,14 +561,45 @@
             if (d[i] && d[i].category_id !== undefined) arr.push({id: str(d[i].category_id), name: str(d[i].category_name) || 'Sem nome'});
           }
         }
-        self.catsMem[type] = arr;
+        self.catsRawMem[type] = arr;
+        self.noteAdult(type, arr);
         LS.set(key, {ts: Date.now(), items: arr});
         return arr;
+      });
+    },
+    noteAdult: function (type, cats) {
+      var ids = {};
+      for (var i = 0; i < cats.length; i++) if (isAdultCategory(cats[i].name)) ids[cats[i].id] = 1;
+      this.adultIds[type] = ids;
+    },
+    categories: function (type) {
+      var self = this;
+      if (this.catsMem[type]) return Promise.resolve(this.catsMem[type]);
+      return this.categoriesRaw(type).then(function (cats) {
+        var out = Parental.filtering()
+          ? cats.filter(function (c) { return !isAdultCategory(c.name); })
+          : cats;
+        self.catsMem[type] = out;
+        return out;
+      });
+    },
+    filterAdultItems: function (type, items) {
+      if (!Parental.filtering()) return items;
+      var ids = this.adultIds[type] || {};
+      return items.filter(function (it) { return !ids[it.cat]; });
+    },
+    epg: function (streamId) {
+      var self = this, k = Xtream.sourceId + '|' + streamId, m = this.epgMem[k];
+      if (m && Date.now() - m.ts < CONFIG.EPG_CACHE_MS) return Promise.resolve(m.items);
+      return Xtream.shortEpg(streamId).then(function (items) {
+        self.epgMem[k] = {ts: Date.now(), items: items};
+        return items;
       });
     },
     items: function (type, catId, cancel) {
       var self = this;
       if (catId === '__all') return this.all(type);
+      if (Parental.filtering() && this.adultIds[type] && this.adultIds[type][catId]) return Promise.resolve([]);
       if (this.allMem[type]) {
         var all = this.allMem[type], out = [];
         for (var i = 0; i < all.length; i++) { if (all[i].cat === catId) out.push(all[i]); }
@@ -528,13 +625,19 @@
     // Para controlar memória, só um tipo completo fica em memória por vez.
     all: function (type) {
       var self = this;
-      if (this.allMem[type]) return Promise.resolve(this.allMem[type]);
+      if (this.allMem[type]) return Promise.resolve(this.filterAdultItems(type, this.allMem[type]));
+      // Garante os ids adultos conhecidos antes de filtrar (controle parental).
+      if (Parental.filtering() && !this.adultIds[type]) {
+        return this.categoriesRaw(type).then(function () { return self.all(type); },
+          function () { return self.all(type); });
+      }
       if (this.allP[type]) return this.allP[type];
       var p = Xtream.call({action: this.A[type].list}).then(function (d) {
         var items = self.slimAll(type, d);
         for (var t in self.allMem) { if (t !== type) delete self.allMem[t]; }
         self.allMem[type] = items;
         self.allP[type] = null;
+        items = self.filterAdultItems(type, items);
         var cnt = {};
         for (var x = 0; x < items.length; x++) cnt[items[x].cat] = (cnt[items[x].cat] || 0) + 1;
         for (var cid in cnt) self.setCount(type, cid, cnt[cid]);
@@ -570,6 +673,37 @@
       if (starts.length + rest.length >= CONFIG.SEARCH_MAX_RESULTS) break;
     }
     return starts.concat(rest);
+  }
+
+  // =========================================================================
+  // Store — progresso e favoritos locais (fonte imediata da interface)
+  // =========================================================================
+  function episodeWatchedRecord(prev, ep, series, watched, hasNext) {
+    prev = prev || {};
+    ep = ep || {};
+    series = series || {};
+    var dur = num(prev.duration_seconds) || num(ep.dur) || 0;
+    var pos = num(prev.position_seconds);
+    if (watched) {
+      if (dur > 0) pos = dur;
+    } else if (dur > 0 && pos >= dur * CONFIG.COMPLETE_RATIO) {
+      pos = 0;
+    }
+    return {
+      content_type: 'episode',
+      content_id: String(ep.id),
+      series_id: String(series.id),
+      season_number: ep.season,
+      episode_number: ep.num,
+      position_seconds: Math.round(pos * 10) / 10,
+      duration_seconds: dur ? Math.round(dur) : null,
+      completed: !!watched,
+      title: prev.title || ((ep.season !== undefined ? 'T' + ep.season + ':E' + ep.num : '') + (ep.title ? ' · ' + ep.title : '')),
+      series_title: prev.series_title || series.title || null,
+      poster_url: prev.poster_url || series.poster || null,
+      container_ext: prev.container_ext || ep.ext || null,
+      has_next: hasNext !== undefined ? !!hasNext : prev.has_next
+    };
   }
 
   // =========================================================================
@@ -618,6 +752,14 @@
       this.persist();
       return k;
     },
+    setEpisodeWatched: function (ep, series, watched, hasNext) {
+      var prev = this.getProgress('episode', ep.id);
+      var rec = episodeWatchedRecord(prev, ep, series, watched, hasNext);
+      var k = this.setProgress(rec);
+      this.flushNow();
+      Sync.enqueue('progress', k);
+      return rec;
+    },
     seriesRecs: function (seriesId) {
       var out = [], sid = Xtream.sourceId;
       for (var k in this.progress) {
@@ -634,7 +776,7 @@
       var k = this.key(type, id);
       this.continuePrefs[k] = {source_id: Xtream.sourceId, content_type: type, content_id: String(id),
         is_hidden: !!hidden, client_updated_at: nowIso()};
-      this.persist(); Sync.enqueue('continue', k); Bus.emit('data-changed');
+      this.persist(); Bus.emit('data-changed'); // preferência só local: sem tabela no banco Premium dedicado
     },
     progressInfo: function (item) {
       var r = item.type === 'movie' ? this.getProgress('movie', item.id) : null;
@@ -703,7 +845,8 @@
         out.push({type: r.content_type, id: String(r.content_id), name: r.title || '', img: r.poster_url || '',
           ext: r.container_ext || (r.content_type === 'movie' ? 'mp4' : ''), n: normalize(r.title), _t: toMs(r.client_updated_at)});
       }
-      out.sort(function (a, b) { return b._t - a._t; });
+      if (LS.get('fav_sort', 'recent') === 'name') out.sort(function (a, b) { return a.n < b.n ? -1 : (a.n > b.n ? 1 : b._t - a._t); });
+      else out.sort(function (a, b) { return b._t - a._t; });
       return out;
     },
     // Incorpora linhas vindas do Supabase: vence o client_updated_at mais novo.
@@ -730,13 +873,6 @@
       return changed;
     }
   };
-
-  // =========================================================================
-  // Sync — Supabase (Auth + PostgREST) sem SDK, compatível com ES5
-  // =========================================================================
-  var PROG_COLS = 'source_id,content_type,content_id,series_id,season_number,episode_number,position_seconds,duration_seconds,completed,title,series_title,poster_url,container_ext,client_updated_at';
-  var CONT_COLS = 'source_id,content_type,content_id,is_hidden,client_updated_at';
-  var FAV_COLS = 'source_id,content_type,content_id,title,poster_url,container_ext,is_deleted,client_updated_at';
 
   // SHA-256 somente para separar o armazenamento local por credencial.
   // Não autentica o usuário; a autorização continua sendo JWT + RLS.
@@ -773,35 +909,54 @@
     var hex=''; for(i=0;i<8;i++) hex+=('00000000'+(H[i]>>>0).toString(16)).slice(-8); return hex;
   }
 
+
+  // =========================================================================
+  // Sync — plano Premium (Supabase Auth + PostgREST) sem SDK, ES5.
+  // Plano Local (grátis): tudo fica na TV, nenhuma chamada ao Supabase.
+  // Premium: sincroniza somente com assinatura ativa verificada no
+  // servidor (RPC my_entitlement + RLS exigindo entitlement). Sem
+  // assinatura, volta ao local sem apagar nada; ao ativar, o que está
+  // na TV sobe (enqueueAll).
+  // =========================================================================
+  var PROG_COLS = 'source_id,content_type,content_id,series_id,season_number,episode_number,position_seconds,duration_seconds,completed,title,series_title,poster_url,container_ext,client_updated_at';
+  var FAV_COLS = 'source_id,content_type,content_id,title,poster_url,container_ext,is_deleted,client_updated_at';
+
   var Sync = {
     session: null, pending: {}, deviceKey: null, status: 'off', lastSync: 0, lastError: null,
+    entitlement: null, _entCheckedAt: 0,
     _flushing: false, _flushTimer: null, _refreshP: null,
     configured: function () { return !!(CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY); },
-    active: function () { return this.configured() && !!this.scope && !!this.session; },
-    scope: null, epoch: 0, _connecting: null, _cancel: null,
+    hasSession: function () { return this.configured() && !!this.session; },
+    isPremium: function () {
+      return !!(this.entitlement && this.entitlement.active &&
+        (!this.entitlement.expires_at || toMs(this.entitlement.expires_at) > Date.now()));
+    },
+    // active() = pode sincronizar agora (sessão + Premium ativo).
+    active: function () { return !Demo.active && this.hasSession() && this.isPremium(); },
+    planLabel: function () { return this.isPremium() ? 'Premium' : 'Local (grátis)'; },
+    // Dados locais isolados por provedor (base em grade); a sessão Premium
+    // é global da TV. Trocar de provedor não mistura favoritos/progresso.
+    scope: null, epoch: 0, _cancel: null,
     storageKey: function (kind) { return 'v3.' + (this.scope || 'signed-out') + '.' + kind; },
     current: function (epoch) { return this.epoch === epoch; },
     selectAccount: function (creds, allowLegacyImport) {
-      // Persist old account before replacing scope. Legacy keys are never imported.
       if (this.scope) { Store.flushNow(); LS.set(this.storageKey('pending'), this.pending); }
       this.epoch++;
       if (this._cancel) this._cancel.cancel();
       this._cancel = new Cancel();
       clearTimeout(this._flushTimer);
-      this._refreshP = null; this._connecting = null; this._flushing = false;
+      this._refreshP = null; this._flushing = false;
       this.lastSync = 0; this.lastError = null;
       this.scope = creds ? encodeURIComponent(JSON.stringify([creds.server, creds.username])) + '.' + syncLocalHash(JSON.stringify([creds.server, creds.username, creds.password])) : null;
       if (allowLegacyImport && creds) this.importUnboundLegacy(creds);
-      var saved = this.scope ? LS.get(this.storageKey('session'), null) : null;
-      this.session = saved && saved.access_token && saved.refresh_token && saved.user && saved.user.id ? saved : null;
       var pending = this.scope ? LS.get(this.storageKey('pending'), {}) : {};
       this.pending = pending && typeof pending === 'object' && !isArr(pending) ? pending : {};
       Store.load();
-      this.setStatus(this.active() ? 'idle' : 'off');
+      this.setStatus(this.active() ? (this.pendingCount() ? 'pending' : 'idle')
+        : (this.hasSession() ? 'no-premium' : 'off'));
+      if (this.active() && creds && !Demo.active) this.afterLogin();
     },
     importUnboundLegacy: function (creds) {
-      // Somente na primeira abertura da atualização com a conta já salva.
-      // Nunca transfere sessão/owner, nem importa saves de uma conta remota antiga.
       var old = 'v2.' + encodeURIComponent(JSON.stringify([creds.server, creds.username])) + '.';
       if (LS.get(old + 'owner', null) || LS.get(old + 'migrated_v3', null)) return;
       var kinds = ['progress', 'favorites', 'pending'], ok = true;
@@ -811,55 +966,21 @@
       }
       if (ok) LS.set(old + 'migrated_v3', this.scope);
     },
+    premiumDaysLeft: function () {
+      if (!this.isPremium() || !this.entitlement.expires_at) return null;
+      return Math.ceil((toMs(this.entitlement.expires_at) - Date.now()) / 86400000);
+    },
     init: function () {
       var self = this;
       this.deviceKey = LS.get('device_key', null);
       if (!this.deviceKey) { this.deviceKey = uuid(); LS.set('device_key', this.deviceKey); }
+      var sess = LS.get('aura_premium_session', null);
+      this.session = (sess && sess.access_token && sess.refresh_token) ? sess : null;
+      var ent = LS.get('aura_premium_entitlement', null);
+      this.entitlement = (ent && typeof ent === 'object') ? ent : null;
       this.selectAccount(Xtream.creds, true);
       setInterval(function () { self.flush(); }, CONFIG.SYNC_FLUSH_INTERVAL_MS);
-      setInterval(function () { if (self.active()) self.pullAll(); else self.connectIptv(); }, CONFIG.SYNC_PULL_INTERVAL_MS);
-    },
-    connectIptv: function () {
-      var self = this, c = Xtream.creds, epoch = this.epoch;
-      if (!this.configured() || !c || !this.scope) return Promise.resolve(false);
-      if (this._connecting) return this._connecting;
-      if (this.active()) return this.afterLogin().then(function () { return self.current(epoch); });
-      this.setStatus('syncing');
-      var operation = request({method: 'POST',
-        url: CONFIG.SUPABASE_URL.replace(/\/+$/, '') + '/functions/v1/iptv-login',
-        headers: {apikey: CONFIG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json'},
-        body: {server: c.server, username: c.username, password: c.password}, cancel: this._cancel, timeout: 60000
-      }).then(function (d) {
-        if (!self.current(epoch)) return false;
-        if (!d || d.identity_version !== 3) throw makeErr('sync_update_required', 'Atualize a função iptv-login para a versão 1.0.3 no Supabase.');
-        if (!d.user || !d.user.id) throw makeErr('auth', 'Resposta de sincronização inválida.');
-        var owner = LS.get(self.storageKey('owner'), null);
-        if (owner && owner !== d.user.id) throw makeErr('auth', 'A identidade da sincronização mudou. Seus dados locais foram preservados; contate o suporte.');
-        self.saveSession(d);
-        LS.set(self.storageKey('owner'), d.user.id);
-        return self.afterLogin().then(function () { return self.current(epoch); });
-      }).then(function (ok) {
-        if (self.current(epoch)) self._connecting = null;
-        return ok;
-      }, function (err) {
-        if (!self.current(epoch)) return false;
-        self._connecting = null;
-        self.setStatus(self.netStatus(err), makeErr('sync', self.loginError(err)));
-        return false; // Playback remains available when cloud sync is unavailable.
-      });
-      this._connecting = operation;
-      return operation;
-    },
-    loginError: function (err) {
-      var code = err && err.data && err.data.code;
-      var messages = {provision_limited: 'Limite diário de criação de contas atingido. Contate o administrador.',
-        invalid_iptv_login: 'O provedor não confirmou o acesso IPTV para sincronizar.',
-        provider_unavailable: 'O provedor não respondeu ao serviço de sincronização.',
-        unsafe_server: 'O endereço informado não é um servidor público permitido.',
-        try_later: 'Muitas tentativas. Aguarde um minuto e tente novamente.',
-        setup_required: 'O serviço de sincronização ainda precisa ser configurado.',
-        login_unavailable: 'A sincronização está temporariamente indisponível.'};
-      return messages[code] || errMsg(err);
+      setInterval(function () { self.pullAll(); }, CONFIG.SYNC_PULL_INTERVAL_MS);
     },
     setStatus: function (s, err) {
       this.status = s;
@@ -868,11 +989,20 @@
     },
     pendingCount: function () { var n = 0; for (var k in this.pending) { if (this.pending.hasOwnProperty(k)) n++; } return n; },
     isPending: function (kind, key) { return !!this.pending[kind + '::' + key]; },
+    // Não sincroniza durante a reprodução nem com o app oculto (CPU/rede
+    // da TV). Chamadas explícitas usam force=true (sair, ocultar, botão).
+    canSyncNow: function () {
+      if (typeof document !== 'undefined' && document.hidden) return false;
+      if (typeof Player !== 'undefined' && Player.ctx &&
+          (Player.state === 'playing' || Player.state === 'buffering' || Player.state === 'loading')) return false;
+      return true;
+    },
     enqueue: function (kind, key) {
-      if (!this.configured() || !this.scope) return;
+      if (kind === 'continue') return; // preferência local, sem tabela no banco dedicado
+      if (!this.active()) return;   // Local/sem Premium: fica só na TV
       this.pending[kind + '::' + key] = 1;
-      LS.set(this.storageKey('pending'), this.pending);
-      if (this.active() && this.status !== 'syncing') this.setStatus('pending');
+      if (this.scope) LS.set(this.storageKey('pending'), this.pending);
+      if (this.status !== 'syncing') this.setStatus('pending');
       this.flushSoon();
     },
     flushSoon: function () {
@@ -894,61 +1024,114 @@
         expires_at: d.expires_at ? d.expires_at * 1000 : Date.now() + (d.expires_in || 3600) * 1000,
         user: {id: u.id || null, email: u.email || ''}
       };
-      LS.set(this.storageKey('session'), this.session);
+      LS.set('aura_premium_session', this.session);
+    },
+    signIn: function (email, pw) {
+      var self = this;
+      return this.authReq('token?grant_type=password', {email: email, password: pw}).then(function (d) {
+        self.saveSession(d);
+        self.setStatus('idle');
+        return self.afterLogin();
+      });
+    },
+    signUp: function (email, pw) {
+      var self = this;
+      return this.authReq('signup', {email: email, password: pw}).then(function (d) {
+        if (d && d.access_token) { self.saveSession(d); self.setStatus('idle'); return self.afterLogin().then(function () { return 'ok'; }); }
+        return 'confirm';
+      });
+    },
+    checkEntitlement: function () {
+      var self = this;
+      if (!this.hasSession()) { this.entitlement = null; return Promise.resolve(null); }
+      return this.rest('POST', 'rpc/my_entitlement', {}).then(function (d) {
+        self.entitlement = (d && typeof d === 'object') ? d : {active: false};
+        self._entCheckedAt = Date.now();
+        LS.set('aura_premium_entitlement', self.entitlement);
+        self.setStatus(self.isPremium() ? (self.pendingCount() ? 'pending' : 'idle') : 'no-premium');
+        Bus.emit('entitlement-changed', self.entitlement);
+        return self.entitlement;
+      }, function (err) {
+        // Sem rede ou migração ainda não aplicada: mantém o cache para a
+        // interface, mas o servidor (RLS) continua sendo quem autoriza.
+        Log.warn('Não foi possível verificar a assinatura Premium', err);
+        if (err.status === 404) { self.entitlement = {active: false}; self.setStatus('no-premium'); }
+        return self.entitlement;
+      });
+    },
+    redeemCode: function (code) {
+      var self = this;
+      return this.rest('POST', 'rpc/redeem_activation_code', {p_code: code}).then(function (d) {
+        return self.checkEntitlement().then(function () {
+          if (self.isPremium()) return self.afterLogin().then(function () { return d; });
+          return d;
+        });
+      });
+    },
+    resetPassword: function (email) { return this.authReq('recover', {email: email}); },
+    deleteAccount: function () {
+      var self = this;
+      return this.rest('POST', 'rpc/delete_my_account', {}).then(function () {
+        self.session = null; self.entitlement = null;
+        LS.del('aura_premium_session'); LS.del('aura_premium_entitlement');
+        self.setStatus('off');
+        Bus.emit('entitlement-changed', null);
+      });
+    },
+    enqueueAll: function () {
+      var k;
+      for (k in Store.progress) if (Store.progress.hasOwnProperty(k) && Store.progress[k].source_id === Xtream.sourceId) this.pending['progress::' + k] = 1;
+      for (k in Store.favs) if (Store.favs.hasOwnProperty(k) && Store.favs[k].source_id === Xtream.sourceId) this.pending['favorite::' + k] = 1;
+      if (this.scope) LS.set(this.storageKey('pending'), this.pending);
     },
     afterLogin: function () {
-      var self = this, epoch = this.epoch;
-      return this.registerDevice()
-        .then(null, function () { /* Sync retries device registration on next login. */ })
-        .then(function () { if (self.current(epoch)) return self.pullAll(); })
-        .then(function () { if (self.current(epoch) && !self.lastError) return self.flush(); });
+      var self = this;
+      return this.checkEntitlement().then(function () {
+        if (!self.isPremium()) return null;   // Local: nada sai da TV
+        self.enqueueAll();                    // dados locais sobem ao ativar
+        return self.registerDevice()
+          .then(null, function (e) { Log.warn('Falha ao registrar dispositivo', e); })
+          .then(function () { return self.pullAll(true); })
+          .then(function () { return self.flush(true); });
+      });
     },
     signOut: function () {
-      // Local logout only: do not invalidate sessions on the user's other TVs.
-      LS.del(this.storageKey('session'));
+      var s = this.session;
       this.session = null;
-      this.epoch++;
-      if (this._cancel) this._cancel.cancel();
-      this._cancel = new Cancel();
-      this._refreshP = null; this._connecting = null; this._flushing = false;
+      this.entitlement = null;
+      LS.del('aura_premium_session');
+      LS.del('aura_premium_entitlement');
       this.setStatus('off');
+      if (s) this.authReq('logout', {}, s.access_token).then(null, function (e) { Log.warn('Logout remoto falhou (sessão local já removida)', e); });
     },
     token: function (force) {
-      var self = this, s = this.session, epoch = this.epoch;
+      var self = this, s = this.session;
       if (!s) return Promise.reject(makeErr('no_session', 'Sincronização desconectada.'));
       if (!force && s.expires_at - 60000 > Date.now()) return Promise.resolve(s.access_token);
       if (this._refreshP) return this._refreshP;
       this._refreshP = this.authReq('token?grant_type=refresh_token', {refresh_token: s.refresh_token}).then(function (d) {
-        if (!self.current(epoch)) throw makeErr('aborted', 'Conta alterada.');
-        if (d.user && d.user.id && d.user.id !== s.user.id) throw makeErr('auth', 'Identidade de sessão inválida.');
         self._refreshP = null;
         self.saveSession(d);
         return self.session.access_token;
       }, function (err) {
-        if (!self.current(epoch)) throw err;
         self._refreshP = null;
         if (err.code === 'http' && err.status >= 400 && err.status < 500) {
-          self.session = null; LS.del(self.storageKey('session'));
-          self.setStatus('expired', makeErr('expired', 'Sessão de sincronização expirada. Use Reconectar sincronização nas Configurações.'));
+          self.session = null; self.entitlement = null; LS.del('aura_premium_session'); LS.del('aura_premium_entitlement');
+          self.setStatus('expired', makeErr('expired', 'Sessão de sincronização expirada. Entre novamente em Configurações.'));
         }
         throw err;
       });
       return this._refreshP;
     },
     rest: function (method, path, body, prefer, retried) {
-      var self = this, epoch = this.epoch, cancel = this._cancel;
+      var self = this;
       return this.token(false).then(function (tok) {
-        if (!self.current(epoch)) throw makeErr('aborted', 'Conta alterada.');
         var h = {apikey: CONFIG.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json', Accept: 'application/json'};
         if (prefer) h.Prefer = prefer;
-        return request({method: method, url: CONFIG.SUPABASE_URL.replace(/\/+$/, '') + '/rest/v1/' + path, headers: h, body: body, cancel: cancel})
-          .then(function (result) {
-            if (!self.current(epoch)) throw makeErr('aborted', 'Conta alterada.');
-            return result;
-          }, function (err) {
-            if (!self.current(epoch)) throw err;
+        return request({method: method, url: CONFIG.SUPABASE_URL.replace(/\/+$/, '') + '/rest/v1/' + path, headers: h, body: body, cancel: self._cancel})
+          .then(null, function (err) {
             if (err.status === 401 && !retried) {
-              return self.token(true).then(function () { if (!self.current(epoch)) throw makeErr('aborted', 'Conta alterada.'); return self.rest(method, path, body, prefer, true); });
+              return self.token(true).then(function () { return self.rest(method, path, body, prefer, true); });
             }
             throw err;
           });
@@ -961,10 +1144,11 @@
         'resolution=merge-duplicates,return=minimal');
     },
     netStatus: function (err) { return (err && (err.code === 'network' || err.code === 'timeout')) ? 'offline' : 'error'; },
-    flush: function () {
+    flush: function (force) {
       var self = this, epoch = this.epoch;
       if (!this.active() || this._flushing) return Promise.resolve();
-      var prog = [], fav = [], prefs = [], sent = {}, k;
+      if (!force && !this.canSyncNow()) return Promise.resolve();
+      var prog = [], fav = [], sent = {}, k;
       for (k in this.pending) {
         if (!this.pending.hasOwnProperty(k)) continue;
         var i = k.indexOf('::'), kind = k.slice(0, i), key = k.slice(i + 2);
@@ -979,11 +1163,6 @@
               container_ext: r.container_ext || null, client_updated_at: r.client_updated_at});
             sent[k] = r.client_updated_at;
           } else delete this.pending[k];
-        } else if (kind === 'continue' && prefs.length < 200) {
-          var cp = Store.continuePrefs[key];
-          if (cp && cp.source_id) { prefs.push({source_id:cp.source_id,content_type:cp.content_type,content_id:cp.content_id,
-            is_hidden:!!cp.is_hidden,client_updated_at:cp.client_updated_at}); sent[k]=cp.client_updated_at; }
-          else delete this.pending[k];
         } else if (kind === 'favorite' && fav.length < 200) {
           var f = Store.favs[key];
           if (f && f.source_id) {
@@ -994,72 +1173,73 @@
           } else delete this.pending[k];
         }
       }
-      if (!prog.length && !fav.length && !prefs.length) {
-        LS.set(this.storageKey('pending'), this.pending);
-        if (!this.lastError) this.setStatus('idle');
+      if (!prog.length && !fav.length) {
+        if (this.scope) LS.set(this.storageKey('pending'), this.pending);
+        this.setStatus('idle');
         return Promise.resolve();
       }
       this._flushing = true;
       this.setStatus('syncing');
       var p = Promise.resolve();
-      if (prog.length) p = p.then(function () { if (!self.current(epoch)) throw makeErr('aborted', 'Conta alterada.'); return self.rest('POST', 'rpc/sync_watch_history', {p_items: prog, p_device_key: self.deviceKey}); });
-      if (fav.length) p = p.then(function () { if (!self.current(epoch)) throw makeErr('aborted', 'Conta alterada.'); return self.rest('POST', 'rpc/sync_favorites', {p_items: fav}); });
-      if (prefs.length) p = p.then(function () { if (!self.current(epoch)) throw makeErr('aborted', 'Conta alterada.'); return self.rest('POST', 'rpc/sync_continue_preferences', {p_items:prefs}); });
+      if (prog.length) p = p.then(function () { if (!self.current(epoch)) return null; return self.rest('POST', 'rpc/sync_watch_history', {p_items: prog, p_device_key: self.deviceKey}); });
+      if (fav.length) p = p.then(function () { if (!self.current(epoch)) return null; return self.rest('POST', 'rpc/sync_favorites', {p_items: fav}); });
       return p.then(function () {
-        if (!self.current(epoch)) return;
+        if (!self.current(epoch)) { self._flushing = false; return; }
         for (var s in sent) {
           var j = s.indexOf('::'), kd = s.slice(0, j), ky = s.slice(j + 2);
-          var cur = kd === 'progress' ? Store.progress[ky] : (kd === 'continue' ? Store.continuePrefs[ky] : Store.favs[ky]);
+          var cur = kd === 'progress' ? Store.progress[ky] : Store.favs[ky];
           // Só remove da fila se o registro não mudou durante o envio.
           if (!cur || cur.client_updated_at === sent[s]) delete self.pending[s];
         }
-        LS.set(self.storageKey('pending'), self.pending);
+        if (self.scope) LS.set(self.storageKey('pending'), self.pending);
         self._flushing = false;
         self.lastSync = Date.now();
         self.setStatus(self.pendingCount() ? 'pending' : 'idle');
         Bus.emit('fav-changed');
       }, function (err) {
-        if (!self.current(epoch)) return;
         self._flushing = false;
+        if (!self.current(epoch)) return;
         Log.warn('Falha ao enviar sincronização (fica na fila)', err);
         if (self.active()) self.setStatus(self.netStatus(err), err);
       });
     },
-    pullContinuePrefs: function (item) {
-      var self = this, epoch = this.epoch, all = [], offset = 0;
-      var query = 'continue_preferences?select=' + CONT_COLS + '&source_id=eq.' + encodeURIComponent(Xtream.sourceId);
-      if (item) query += '&content_type=eq.' + item.type + '&content_id=eq.' + encodeURIComponent(item.id);
-      function page() {
-        return self.rest('GET', query + '&order=content_type,content_id&limit=1000&offset=' + offset).then(function (rows) {
-          if (!self.current(epoch)) throw makeErr('aborted', 'Conta alterada.');
-          if (!isArr(rows)) throw makeErr('sync', 'Resposta inválida das preferências.');
-          all = all.concat(rows);
-          if (rows.length === 1000) { offset += rows.length; return page(); }
-          return all;
-        }, function (err) {
-          if (err.status === 404) throw makeErr('sync', 'Execute a migração 004 no Supabase para sincronizar Continuar assistindo.');
-          throw err;
-        });
-      }
-      return page();
-    },
-    pullAll: function () {
+    pullAll: function (force) {
       var self = this, epoch = this.epoch;
       if (!this.active() || !Xtream.sourceId) return Promise.resolve(false);
+      if (!force && !this.canSyncNow()) return Promise.resolve(false);
+      if (Date.now() - this._entCheckedAt > CONFIG.ENTITLEMENT_RECHECK_MS) {
+        return this.checkEntitlement().then(function () {
+          return self.isPremium() ? self.pullAll(true) : false;
+        });
+      }
       var sid = encodeURIComponent(Xtream.sourceId);
+      // Pull incremental: depois da primeira busca completa, só o que mudou
+      // (com 24 h de sobreposição para pegar TV que sincronizou atrasada;
+      // o merge é idempotente pela regra "mais novo vence").
+      var wmKey = 'last_pull.' + Xtream.sourceId, wm = LS.get(wmKey, null), qProg, qFav;
+      if (wm) {
+        var since = encodeURIComponent(new Date(toMs(wm) - 24 * 60 * 60 * 1000).toISOString());
+        qProg = 'watch_history?select=' + PROG_COLS + '&source_id=eq.' + sid + '&client_updated_at=gt.' + since + '&order=client_updated_at.asc&limit=1000';
+        qFav = 'favorites?select=' + FAV_COLS + '&source_id=eq.' + sid + '&client_updated_at=gt.' + since + '&order=client_updated_at.asc&limit=1000';
+      } else {
+        qProg = 'watch_history?select=' + PROG_COLS + '&source_id=eq.' + sid + '&order=client_updated_at.desc&limit=400';
+        qFav = 'favorites?select=' + FAV_COLS + '&source_id=eq.' + sid + '&order=client_updated_at.desc&limit=1000';
+      }
       return Promise.all([
-        this.rest('GET', 'watch_history?select=' + PROG_COLS + '&source_id=eq.' + sid + '&order=client_updated_at.desc&limit=400'),
-        this.rest('GET', 'favorites?select=' + FAV_COLS + '&source_id=eq.' + sid + '&order=client_updated_at.desc&limit=1000'),
-        this.pullContinuePrefs()
+        this.rest('GET', qProg),
+        this.rest('GET', qFav)
       ]).then(function (res) {
         if (!self.current(epoch)) return false;
-        var a = Store.mergeRemote('progress', res[0]), b = Store.mergeRemote('favorite', res[1]), cp = Store.mergeRemote('continue', res[2]);
+        var maxT = toMs(wm), i;
+        var rows = (res[0] || []).concat(res[1] || []);
+        for (i = 0; i < rows.length; i++) maxT = Math.max(maxT, toMs(rows[i].client_updated_at));
+        if (maxT) LS.set(wmKey, new Date(maxT).toISOString());
+        var a = Store.mergeRemote('progress', res[0]), b = Store.mergeRemote('favorite', res[1]);
         self.lastSync = Date.now();
         if (self.status !== 'syncing') self.setStatus(self.pendingCount() ? 'pending' : 'idle');
-        if (a || b || cp) Bus.emit('data-changed');
-        return a || b || cp;
+        if (a || b) Bus.emit('data-changed');
+        return a || b;
       }, function (err) {
-        if (!self.current(epoch)) return false;
         Log.warn('Falha ao buscar dados do Supabase', err);
         if (self.active()) self.setStatus(self.netStatus(err), err);
         return false;
@@ -1075,15 +1255,15 @@
         : 'watch_history?select=' + PROG_COLS + '&source_id=eq.' + sid + '&content_type=eq.movie&content_id=eq.' + id;
       return Promise.all([
         this.rest('GET', q),
-        this.rest('GET', 'favorites?select=' + FAV_COLS + '&source_id=eq.' + sid + '&content_type=eq.' + item.type + '&content_id=eq.' + id),
-        this.pullContinuePrefs(item)
+        this.rest('GET', 'favorites?select=' + FAV_COLS + '&source_id=eq.' + sid + '&content_type=eq.' + item.type + '&content_id=eq.' + id)
       ]).then(function (res) {
         if (!self.current(epoch)) return false;
-        var a = Store.mergeRemote('progress', res[0]), b = Store.mergeRemote('favorite', res[1]), cp = Store.mergeRemote('continue', res[2]);
-        return a || b || cp;
-      }, function (err) { if (!self.current(epoch)) return false; Log.warn('Falha ao buscar progresso remoto', err); if (self.active()) self.setStatus(self.netStatus(err), err); return false; });
+        var a = Store.mergeRemote('progress', res[0]), b = Store.mergeRemote('favorite', res[1]);
+        return a || b;
+      }, function (err) { Log.warn('Falha ao buscar progresso remoto', err); if (self.active()) self.setStatus(self.netStatus(err), err); return false; });
     }
   };
+
 
   // =========================================================================
   // Focus — foco lógico (classe .focused) + navegação espacial por geometria
@@ -1363,7 +1543,7 @@
   };
   VirtualGrid.prototype.createCell = function () {
     var self = this, c = makeCard();
-    c._onFocus = function () { if (c._gi !== null && c._gi !== undefined) self.focus = c._gi; };
+    c._onFocus = function () { if (c._gi !== null && c._gi !== undefined) { self.focus = c._gi; if (self.opts.onFocus) self.opts.onFocus(self.items[c._gi]); } };
     c._action = function () { if (c._gi !== null && c._gi !== undefined) self.opts.onSelect(self.items[c._gi], c._gi); };
     this.track.appendChild(c);
     return c;
@@ -1435,6 +1615,13 @@
     this.render();
   };
   // Retorna true se a tecla foi consumida; false = saiu pela borda (esquerda/cima).
+  VirtualGrid.prototype.page = function (dir) {
+    var n = this.items.length;
+    if (!n) return false;
+    var rows = Math.max(1, (this.visRows || 2) - 1);
+    this.setFocus(clamp(this.focus + dir * rows * this.cols, 0, n - 1));
+    return true;
+  };
   VirtualGrid.prototype.onKey = function (code) {
     var n = this.items.length;
     if (!n) return false;
@@ -1462,42 +1649,66 @@
       $('login-pass')._onDone = function () { Focus.set($('login-btn')); self.submit(); };
       $('login-btn')._action = function () { self.submit(); };
       if ($('login-demo')) $('login-demo')._action = function () { Demo.enter(); };
+      var srv = $('login-server');
+      srv.addEventListener('input', function () { self.updateHttpWarn(srv.value); });
+    },
+    updateHttpWarn: function (v) {
+      var warn = $('login-http-warn');
+      if (warn) warn.classList.toggle('hidden', !/^http:\/\//i.test(str(v).replace(/^\s+/, '')));
     },
     onShow: function (p) {
       var last = LS.get('last_login', null);
       if (last) { $('login-server').value = last.server || ''; $('login-user').value = last.username || ''; }
       $('login-pass').value = '';
+      this.updateHttpWarn($('login-server').value);
       this.setStatus((p && p.message) || '', p && p.message ? 'error' : '');
       Focus.set($('login-server').value ? $('login-pass') : $('login-server'));
     },
     onBack: function () { askExit(); },
     setStatus: function (msg, kind) { var s = $('login-status'); s.textContent = msg; s.className = 'status' + (kind ? ' ' + kind : ''); },
     submit: function () {
-      var self = this;
-      if (this.busy) return;
-      var server = Xtream.normalizeServer($('login-server').value),
+      var raw = $('login-server').value,
           user = str($('login-user').value).replace(/^\s+|\s+$/g, ''),
           pass = str($('login-pass').value);
-      if (!server || !Xtream.validServer(server)) { this.setStatus('Informe uma URL válida, por exemplo https://servidor:8080', 'error'); Focus.set($('login-server')); return; }
       if (!user) { this.setStatus('Informe o usuário.', 'error'); Focus.set($('login-user')); return; }
       if (!pass) { this.setStatus('Informe a senha.', 'error'); Focus.set($('login-pass')); return; }
-      var creds = {server: server, username: user, password: pass};
+      if (Xtream.hasScheme(raw)) {
+        var server = Xtream.normalizeServer(raw);
+        if (!Xtream.validServer(server)) { this.setStatus('Informe uma URL válida, por exemplo https://servidor:8080', 'error'); Focus.set($('login-server')); return; }
+        this.connect({server: server, username: user, password: pass});
+      } else {
+        // Sem esquema: prefere HTTPS e só cai para HTTP se o servidor não
+        // responder em HTTPS (muitos painéis antigos só têm HTTP).
+        var httpsServer = Xtream.normalizeServer(raw, 'https');
+        if (!Xtream.validServer(httpsServer)) { this.setStatus('Informe um endereço válido, por exemplo servidor:8080', 'error'); Focus.set($('login-server')); return; }
+        this.connect({server: httpsServer, username: user, password: pass}, null,
+          {server: Xtream.normalizeServer(raw, 'http'), username: user, password: pass});
+      }
+    },
+    connect: function (creds, profileName, fallbackCreds) {
+      var self = this;
+      if (this.busy) return;
       this.busy = true;
+      this.updateHttpWarn(creds.server);
       this.setStatus('Conectando…');
       Xtream.authenticate(creds).then(function (ui) {
         self.busy = false;
         LS.set('iptv_creds', creds);
-        LS.set('last_login', {server: server, username: user});
+        LS.set('last_login', {server: creds.server, username: creds.username});
         Xtream.setCreds(creds);
         Sync.selectAccount(creds);
         Xtream.userInfo = ui;
         Catalog.reset();
         self.setStatus('Conectado!', 'ok');
         Screens.replace('home');
-        Sync.connectIptv();
       }, function (err) {
         self.busy = false;
-        Log.warn('Falha ao conectar o serviço', err);
+        if (fallbackCreds && (err.code === 'network' || err.code === 'timeout' || err.code === 'bad_response')) {
+          self.setStatus('HTTPS não respondeu; tentando HTTP (sem criptografia)…');
+          self.connect(fallbackCreds, profileName);
+          return;
+        }
+        Log.warn('Falha na conexão com o provedor', err);
         self.setStatus(errMsg(err), 'error');
       });
     }
@@ -1521,12 +1732,22 @@
     return list.slice(0, ROW_PREVIEW);
   }
 
+  function epgLine(list) {
+    if (!list || !list.length) return '';
+    var parts = [];
+    for (var i = 0; i < list.length && parts.length < 2; i++) {
+      var e = list[i];
+      if (e.end && e.end < Date.now() / 1000) continue;
+      parts.push((e.now ? 'Agora: ' : 'A seguir (' + fmtClock(e.start) + '): ') + e.title);
+    }
+    return parts.join('   ·   ');
+  }
   var Home = {
     el: null, section: 'movie', view: 'rows', browseFromRows: false,
     topCategories: function () { return this.section === 'movie' || this.section === 'series'; },
     // visão grade
     cats: [], catIdx: 0, grid: null, cancel: null, catTimer: null, searchTimer: null, searchSeq: 0, searchQ: '', searchLoading: false, loadSeq: 0,
-    lastCats: {}, pendingGridFocus: false, retryFn: null,
+    lastCats: {}, pendingGridFocus: false, retryFn: null, globalSearch: false, prevSection: 'movie', epgTimer: null, numBuf: '', numTimer: null,
     // visão fileiras
     rows: [], rowIdx: 0, rowsGen: 0, rowQueue: [], rowBusy: 0, heroInfoTimer: null, heroCancel: null, heroKey: null, rowsRetryFn: null,
     TITLES: {movie: 'Filmes', series: 'Séries', live: 'TV ao vivo', fav: 'Favoritos'},
@@ -1547,13 +1768,14 @@
           };
         })(navs[i]);
       }
-      this.grid = new VirtualGrid($('grid'), {onSelect: function (item) { self.openItem(item); }});
+      this.grid = new VirtualGrid($('grid'), {onSelect: function (item) { self.openItem(item); },
+        onFocus: function (item) { self.onGridFocus(item); }});
       var si = $('search-input');
       si.addEventListener('input', function () { self.onSearchInput(); });
       si._onDone = function () { clearTimeout(self.searchTimer); self.updateSearchClear(); self.runSearch(si.value); };
       $('grid-retry')._action = function () { if (self.retryFn) self.retryFn(); };
       $('rows-retry')._action = function () { if (self.rowsRetryFn) self.rowsRetryFn(); };
-      $('search-clear')._action = function () { self.clearSearch(); self.loadItems(false); Focus.set(si); };
+      $('search-clear')._action = function () { self.clearSearch(); if (self.globalSearch) { self.grid.setItems([], 'poster'); self.showState('empty', 'Digite para buscar em filmes, séries e canais.'); } else self.loadItems(false); Focus.set(si); };
       this.lastCats = LS.get('last_cats', {}) || {};
       Focus.listeners.push(function (e) {
         if (Screens.top() !== self) return;
@@ -1585,6 +1807,7 @@
     onClose: function () { this.abort(); this.abortRows(); this.grid.setItems([], 'poster'); },
     onResume: function () {
       ExpiryNotice.check();
+      if (Parental.dirty) { Parental.dirty = false; this.globalSearch = false; this.setSection(this.section, true); return; }
       var lf = this.lastFocus, z = this.zoneOf(lf);
       if (this.view === 'rows') {
         this.refreshSpecials();
@@ -1627,6 +1850,7 @@
     },
 
     setSection: function (sec, focusAfter) {
+      this.globalSearch = false;
       this.section = sec;
       LS.set('last_section', sec);
       var navs = this.el.querySelectorAll('#sidebar .nav-item');
@@ -1972,8 +2196,44 @@
       this.focusRowCard() || this.focusNav();
     },
     openSearch: function () {
-      if (this.view === 'rows') this.openBrowse(null, true);
-      else Focus.set($('search-input'));
+      // Busca global: filmes, séries e canais de uma vez.
+      if (this.globalSearch && this.view === 'browse') { Focus.set($('search-input')); return; }
+      this.prevSection = this.TITLES[this.section] ? this.section : 'movie';
+      this.globalSearch = true;
+      this.browseFromRows = false;
+      this.abort(); this.abortRows();
+      this.el.classList.remove('top-categories');
+      $('cat-list').classList.remove('d-seasons');
+      this.setView('browse');
+      this.cats = [{id: '__global', name: 'Busca global', pseudo: true}];
+      this.catIdx = 0;
+      this.renderCats();
+      $('search-input').setAttribute('placeholder', 'Buscar em tudo');
+      $('browse-section-title').textContent = 'Buscar';
+      $('grid-title').textContent = 'Busca global';
+      $('grid-count').textContent = '';
+      if ($('grid-epg')) $('grid-epg').textContent = '';
+      this.grid.setItems([], 'poster');
+      this.showState('empty', 'Digite para buscar em filmes, séries e canais.');
+      Focus.set($('search-input'));
+    },
+    closeGlobalSearch: function () {
+      this.globalSearch = false;
+      this.clearSearch();
+      this.setSection(this.prevSection || 'movie', true);
+    },
+    onGridFocus: function (item) {
+      var self = this, box = $('grid-epg');
+      if (!box) return;
+      clearTimeout(this.epgTimer);
+      if (!item || item.type !== 'live') { box.textContent = ''; return; }
+      box.textContent = '';
+      this.epgTimer = setTimeout(function () {
+        Catalog.epg(item.id).then(function (list) {
+          if (!self.grid.items[self.grid.focus] || self.grid.items[self.grid.focus].id !== item.id) return;
+          box.textContent = epgLine(list);
+        }, function () { /* painel sem EPG: silêncio */ });
+      }, 450);
     },
     loadCats: function (focusAfter, preferCat, focusSearch) {
       var self = this, sec = this.section, seq = ++this.loadSeq;
@@ -2062,7 +2322,7 @@
     },
     loadItems: function (keepFocus) {
       var self = this, sec = this.section, c = this.cats[this.catIdx], idx = this.catIdx;
-      if (!c) return;
+      if (!c || c.id === '__global') return;
       var seq = ++this.loadSeq;
       if (this.cancel) this.cancel.cancel();
       this.cancel = new Cancel();
@@ -2153,7 +2413,38 @@
       var seq = ++this.searchSeq;
       this.searchQ = nq;
       this.searchLoading = !!nq;
-      if (!nq) { this.loadItems(false); return; }
+      if (!nq) {
+        if (this.globalSearch) { this.grid.setItems([], 'poster'); this.showState('empty', 'Digite para buscar em filmes, séries e canais.'); }
+        else this.loadItems(false);
+        return;
+      }
+      if (this.globalSearch) {
+        this.grid.setItems([], 'poster');
+        if (this.cancel) this.cancel.cancel();
+        this.loadSeq++;
+        if (!Catalog.allMem.movie && !Catalog.allMem.series && !Catalog.allMem.live) {
+          this.showState('loading', 'Preparando a busca global (carrega os catálogos uma única vez)…');
+        }
+        var types = ['movie', 'series', 'live'], acc = [];
+        var gsrc = types.reduce(function (chain, t) {
+          return chain.then(function () {
+            return Catalog.all(t).then(function (all) {
+              acc = acc.concat(searchList(all, nq).slice(0, 200));
+            }, function () { /* um tipo falhou: segue com os outros */ });
+          });
+        }, Promise.resolve()).then(function () { return acc; });
+        gsrc.then(function (results) {
+          if (seq !== self.searchSeq || !self.globalSearch) return;
+          self.searchLoading = false;
+          self.setGrid(results, 'Busca: "' + q + '"', false, '__search');
+        }, function (err) {
+          if (seq !== self.searchSeq) return;
+          self.searchLoading = false;
+          self.pendingGridFocus = false;
+          self.showState('error', errMsg(err), function () { self.runSearch(q); });
+        });
+        return;
+      }
       this.grid.setItems([], this.modeFor('__search'));
       if (this.cancel) this.cancel.cancel();
       this.loadSeq++;
@@ -2219,12 +2510,35 @@
     },
     // Voltar dentro da visão grade: retorna às fileiras quando veio delas.
     browseBack: function () {
+      if (this.globalSearch) { this.closeGlobalSearch(); return true; }
       if (this.browseFromRows) { this.closeBrowse(); return true; }
       this.focusNav();
       return true;
     },
     onKey: function (code) {
       var z = this.zoneOf(Focus.cur);
+      if ((code === KEY.PAGE_DOWN || code === KEY.PAGE_UP) && z === 'grid') {
+        this.grid.page(code === KEY.PAGE_DOWN ? 1 : -1);
+        return true;
+      }
+      if ((code === KEY.PAGE_DOWN || code === KEY.PAGE_UP) && z === 'cats') {
+        var ni = clamp((Focus.cur._ci || 0) + (code === KEY.PAGE_DOWN ? 10 : -10), 0, this.cats.length - 1);
+        if (this.catEl(ni)) Focus.set(this.catEl(ni));
+        return true;
+      }
+      if (code >= 48 && code <= 57 && z === 'grid' && this.section === 'live' && !this.globalSearch) {
+        var selfNum = this;
+        this.numBuf += String(code - 48);
+        Toast.show('Canal ' + this.numBuf + '…', 1200);
+        clearTimeout(this.numTimer);
+        this.numTimer = setTimeout(function () {
+          var want = selfNum.numBuf; selfNum.numBuf = '';
+          var idx = findIndex(selfNum.grid.items, function (it) { return str(it.num) === want; });
+          if (idx >= 0) selfNum.grid.setFocus(idx);
+          else Toast.show('Canal ' + want + ' não encontrado nesta lista', 2000);
+        }, 900);
+        return true;
+      }
       if (code === KEY.YELLOW && z === 'grid') {
         var removeItem = this.grid.items[this.grid.focus];
         if (removeItem && (removeItem.type === 'movie' || removeItem.type === 'series') && this.cats[this.catIdx] && this.cats[this.catIdx].id === '__continue') this.confirmRemoveContinue(removeItem);
@@ -2259,7 +2573,12 @@
           if (code === KEY.LEFT) { if (Focus.cur === $('search-clear')) Focus.set($('search-input')); else { this.pendingGridFocus = false; this.focusNav(); } return true; }
           if (code === KEY.UP) return true;
           if (isBack(code)) {
-            if ($('search-input').value) { this.clearSearch(); this.loadItems(false); return true; }
+            if ($('search-input').value) {
+              this.clearSearch();
+              if (this.globalSearch) { this.grid.setItems([], 'poster'); this.showState('empty', 'Digite para buscar em filmes, séries e canais.'); }
+              else this.loadItems(false);
+              return true;
+            }
             return this.browseBack();
           }
           return false;
@@ -2442,8 +2761,9 @@
       c.appendChild(wrap);
       if (it.type === 'series') {
         var tabs = el('div', 'd-seasons'); tabs.id = 'd-seasons';
+        var hint = el('p', 'd-ep-hint', 'OK assistir  ·  → marcar como assistido');
         var eps = el('div', 'd-episodes'); eps.id = 'd-episodes';
-        c.appendChild(tabs); c.appendChild(eps);
+        c.appendChild(tabs); c.appendChild(hint); c.appendChild(eps);
         var t = this.seriesTarget();
         this.season = t ? t.ep.season : i.seasons[0];
         this.renderSeasons();
@@ -2558,9 +2878,10 @@
           body.appendChild(el('div', 'ep-title', ep.title || ('Episódio ' + ep.num)));
           var meta = [epLabel(ep)];
           if (ep.durText) meta.push(ep.durText); else if (ep.dur) meta.push(Math.round(ep.dur / 60) + ' min');
-          if (r && r.completed) meta.push('Assistido');
-          else if (r && r.position_seconds >= CONFIG.MIN_RESUME_SECONDS) meta.push('Parou em ' + fmtTime(r.position_seconds));
-          body.appendChild(el('div', 'ep-meta', meta.join('   ·   ')));
+          if (!(r && r.completed) && r && r.position_seconds >= CONFIG.MIN_RESUME_SECONDS) meta.push('Parou em ' + fmtTime(r.position_seconds));
+          var metaEl = el('div', 'ep-meta', meta.join('   ·   '));
+          if (r && r.completed) metaEl.appendChild(el('span', 'ep-badge', '✓ Assistido'));
+          body.appendChild(metaEl);
           if (ep.plot) body.appendChild(el('div', 'ep-plot', ep.plot));
           var dur = (r && r.duration_seconds) || ep.dur;
           if (r && !r.completed && dur && r.position_seconds >= CONFIG.MIN_RESUME_SECONDS) {
@@ -2569,6 +2890,18 @@
             pr.appendChild(bar); body.appendChild(pr);
           }
           e.appendChild(body);
+          var watched = !!(r && r.completed);
+          var toggle = el('div', 'ep-watch focusable' + (watched ? ' is-watched' : ''),
+            watched ? '✓ Assistido' : 'Marcar assistido');
+          toggle.setAttribute('data-fid', 'ep-watch-' + ep.id);
+          toggle.setAttribute('role', 'button');
+          toggle.setAttribute('aria-label', (watched ? 'Desmarcar ' : 'Marcar ') + epLabel(ep) + ' como assistido');
+          toggle._epId = ep.id;
+          toggle._action = function () { self.toggleEpisodeWatched(ep); };
+          e.appendChild(toggle);
+          e.setAttribute('role', 'button');
+          e.setAttribute('aria-label', epLabel(ep) + ' ' + (ep.title || ''));
+          e._epId = ep.id;
           e._action = function () { self.onEpisode(ep); };
           box.appendChild(e);
         })(list[k]);
@@ -2580,6 +2913,16 @@
       this.renderActions();
       if (this.item.type === 'series') this.renderEpisodes();
       if (curFid) { var e = this.byFid(curFid); if (e && isFocusable(e)) Focus.set(e, {noScroll: true}); }
+    },
+    toggleEpisodeWatched: function (ep) {
+      var r = Store.getProgress('episode', ep.id);
+      var watched = !(r && r.completed);
+      var idx = findIndex(this.info.flat, function (e) { return e.id === ep.id; });
+      Store.setEpisodeWatched(ep, {
+        id: this.item.id, title: this.info.title, poster: this.item.img || this.info.poster
+      }, watched, idx >= 0 && idx < this.info.flat.length - 1);
+      Toast.show(watched ? epLabel(ep) + ' marcado como assistido' : epLabel(ep) + ' desmarcado');
+      this.refreshProgress();
     },
     onEpisode: function (ep) {
       var self = this, r = Store.getProgress('episode', ep.id);
@@ -2618,6 +2961,12 @@
       if (z === 'seasons' && code === KEY.UP) { Focus.set(this.primaryBtn() || this.byFid('d-fav')); return true; }
       if (z === 'seasons' && code === KEY.DOWN) { var f = $('d-episodes').querySelector('.ep'); if (f) Focus.set(f); return true; }
       if (z === 'eps') {
+        if (code === KEY.RIGHT && cur._epId && cur.className.indexOf('ep-watch') < 0) {
+          var tg = this.byFid('ep-watch-' + cur._epId); if (tg) Focus.set(tg); return true;
+        }
+        if (code === KEY.LEFT && cur.className.indexOf('ep-watch') >= 0) {
+          var epEl = this.byFid('ep-' + cur._epId); if (epEl) Focus.set(epEl); return true;
+        }
         if (code === KEY.LEFT || code === KEY.RIGHT) return true;
         if (code === KEY.UP && cur === $('d-episodes').querySelector('.ep')) { tab = $('d-seasons').querySelector('.tab.selected'); if (tab) Focus.set(tab); return true; }
       }
@@ -2645,7 +2994,7 @@
     el: null, v: null, ctx: null, state: 'idle', url: null, osdVisible: false,
     timers: {}, resumeAt: 0, lastTime: 0, lastSavedPos: -1, lastCompleted: false,
     lastLocalSave: 0, lastRemoteSave: 0, pendingSeek: null, seekCount: 0, recoverCount: 0,
-    cdLeft: 0, cdCancelled: false, liveAlt: false, zapIndex: null,
+    cdLeft: 0, cdCancelled: false, liveAlt: false, zapIndex: null, numBuf: '',
     init: function () {
       var self = this, v;
       this.el = $('screen-player');
@@ -3021,6 +3370,13 @@
       if (ch.img) { img.style.display = ''; img.onerror = function () { this.style.display = 'none'; }; img.src = ch.img; }
       else img.style.display = 'none';
       $('p-banner').classList.remove('hidden');
+      var self = this;
+      if ($('p-banner-epg')) {
+        $('p-banner-epg').textContent = '';
+        Catalog.epg(ch.id).then(function (list) {
+          if (self.ctx && String(self.ctx.id) === String(ch.id)) $('p-banner-epg').textContent = epgLine(list);
+        }, function () { /* painel sem EPG */ });
+      }
       this.startTimer('banner', 3500, function () { $('p-banner').classList.add('hidden'); });
     },
     updateFavBtn: function () {
@@ -3096,6 +3452,22 @@
         if (isBack(code)) { this.cancelCountdown(); return true; }
         return !(DIRS[code] || code === KEY.ENTER) || false;
       }
+      if (c.type === 'live' && code >= 48 && code <= 57) {
+        var selfNum = this;
+        this.numBuf += String(code - 48);
+        Toast.show('Canal ' + this.numBuf + '…', 1200);
+        this.startTimer('numch', 900, function () {
+          var want = selfNum.numBuf; selfNum.numBuf = '';
+          var chans = selfNum.ctx && selfNum.ctx.channels;
+          if (!chans) return;
+          var idx = findIndex(chans, function (ch) { return str(ch.num) === want; });
+          if (idx < 0) { Toast.show('Canal ' + want + ' não encontrado', 2000); return; }
+          if (idx === selfNum.ctx.chIndex) return;
+          var ch = chans[idx];
+          selfNum.start(extend(extend({}, selfNum.ctx), {id: ch.id, title: ch.name, subtitle: ch.num ? 'Canal ' + ch.num : '', poster: ch.img, chIndex: idx, liveItem: ch, fromZap: true}));
+        });
+        return true;
+      }
       // Teclas de mídia funcionam em qualquer estado
       switch (code) {
         case KEY.PLAY: if (v.paused) this.togglePlay(); else this.showOsd(true); return true;
@@ -3139,10 +3511,21 @@
   };
 
   // =========================================================================
-  // CONFIGURAÇÕES — conta IPTV, sincronização, cache
+  // CONFIGURAÇÕES — plano, conta Premium, provedores, parental, privacidade
   // =========================================================================
-  var SYNC_LABELS = {off: 'Desligada', idle: 'Sincronizado', pending: 'Alterações pendentes', syncing: 'Sincronizando…',
-    offline: 'Sem conexão — tentará de novo', error: 'Erro — tentará de novo', expired: 'Sessão expirada'};
+  function authErrMsg(err) {
+    var d = err && err.data, m = d && typeof d === 'object' ? str(d.error_description || d.msg || d.message || d.error) : '';
+    if (/invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
+    if (/email not confirmed/i.test(m)) return 'Confirme o e-mail antes de entrar (verifique sua caixa de entrada).';
+    if (/already registered|already exists/i.test(m)) return 'Este e-mail já tem conta. Use "Entrar".';
+    if (/password/i.test(m) && /least|short|weak/i.test(m)) return 'Senha fraca: use pelo menos 6 caracteres.';
+    if (/invalid.*code|code.*invalid|not found/i.test(m)) return 'Código de ativação inválido, expirado ou já usado.';
+    if (m) return m;
+    return errMsg(err);
+  }
+  var SYNC_LABELS = {off: 'Plano Local — dados só nesta TV', idle: 'Premium sincronizado', pending: 'Alterações pendentes',
+    syncing: 'Sincronizando…', offline: 'Sem conexão — tentará de novo', error: 'Erro — tentará de novo',
+    expired: 'Sessão expirada', 'no-premium': 'Conta sem Premium ativo — dados só nesta TV'};
 
   // Aviso local diário; a validade vem da resposta atual do provedor.
   var ExpiryNotice = {
@@ -3180,6 +3563,7 @@
     }
   };
 
+
   var Settings = {
     el: null, busy: false,
     init: function () {
@@ -3188,6 +3572,9 @@
       Bus.on('sync-status', function () {
         var ae = document.activeElement;
         if (Screens.top() === self && !self.busy && !(ae && ae.tagName === 'INPUT')) self.render(true);
+      });
+      Bus.on('entitlement-changed', function () {
+        if (Screens.top() === self && !self.busy) self.render(true);
       });
     },
     onShow: function () { this.render(false); },
@@ -3203,80 +3590,225 @@
     },
     btn: function (parent, fid, label, primary, action) {
       var b = el('div', 'btn focusable' + (primary ? ' btn-primary' : ''), label);
-      b.setAttribute('data-fid', fid); b._action = action; parent.appendChild(b); return b;
+      b.setAttribute('data-fid', fid);
+      b.setAttribute('role', 'button');
+      b.setAttribute('aria-label', label);
+      b._action = action; parent.appendChild(b); return b;
+    },
+    input: function (parent, fid, type, placeholder, value) {
+      var i = el('input', 's-input focusable');
+      i.id = fid; i.type = type; i.placeholder = placeholder || '';
+      i.setAttribute('data-fid', fid);
+      i.setAttribute('aria-label', placeholder || fid);
+      i.setAttribute('autocapitalize', 'off');
+      i.setAttribute('autocomplete', 'off');
+      if (value) i.value = value;
+      parent.appendChild(i);
+      return i;
     },
     msg: function (text, isErr) { var m = $('s-msg'); if (m) { m.textContent = text; m.className = 's-msg' + (isErr ? ' error' : ''); } },
     render: function (keepFocus) {
       var self = this, fid = keepFocus && Focus.cur && Focus.cur.getAttribute ? Focus.cur.getAttribute('data-fid') : null;
       var c = $('settings-content');
+      var keepEmail = $('s-email') ? $('s-email').value : '';
       c.innerHTML = '';
       c.appendChild(el('h1', 's-title', 'Configurações'));
+      if (Demo.active) {
+        var demoCard = el('div', 's-card');
+        demoCard.appendChild(el('h2', '', 'Modo demonstração'));
+        demoCard.appendChild(el('p', 's-text',
+          'Você está vendo conteúdo de exemplo (filmes abertos e streams públicos de teste), ' +
+          'sem nenhum provedor conectado. Para o uso real, conecte a fonte licenciada do seu próprio serviço.'));
+        var demoBtns = el('div', 's-btns');
+        this.btn(demoBtns, 's-demo-exit', 'Sair da demonstração', true, function () { logoutIptv(); });
+        demoCard.appendChild(demoBtns);
+        c.appendChild(demoCard);
+      }
 
-      // --- Provedor IPTV
-      var a = el('div', 's-card'); a.appendChild(el('h2', '', Demo.active ? 'Modo demonstração' : 'Meu serviço'));
+      // --- Plano Local x Premium
+      var plan = el('div', 's-card'); plan.appendChild(el('h2', '', 'Seu plano'));
+      this.row(plan, 'Plano atual', Sync.planLabel());
+      plan.appendChild(el('p', 's-text',
+        'Local (grátis): tudo funciona nesta TV e nada é enviado para a nuvem. ' +
+        'Premium (pago, 12 meses): progresso e favoritos sincronizam entre as suas TVs pela sua Conta Aura Premium. ' +
+        'A ativação é feita pelo responsável no e-mail da sua Conta Aura Premium (ou com código de ativação). ' +
+        'Na loja da LG, qualquer cobrança seguirá as regras de billing da LG.'));
+      if (Sync.isPremium()) {
+        var exp = Sync.entitlement && Sync.entitlement.expires_at;
+        this.row(plan, 'Premium até', exp ? new Date(toMs(exp)).toLocaleDateString('pt-BR') : 'sem data de expiração');
+        var daysLeft = Sync.premiumDaysLeft();
+        if (daysLeft !== null && daysLeft <= 30) {
+          plan.appendChild(el('p', 's-text warn', daysLeft <= 0
+            ? 'Seu Premium vence hoje. Sem renovação, o app volta ao plano Local sem apagar nada desta TV.'
+            : 'Seu Premium vence em ' + daysLeft + (daysLeft === 1 ? ' dia' : ' dias') + '. Sem renovação, o app volta ao plano Local sem apagar nada desta TV.'));
+        }
+      } else if (Sync.hasSession()) {
+        plan.appendChild(el('p', 's-text', 'Sua Conta Aura Premium ainda não tem Premium ativo. Peça a ativação ao responsável informando o e-mail da conta, ou informe um código de ativação:'));
+        var codeIn = this.input(plan, 's-code', 'text', 'Código de ativação');
+        var codeBtns = el('div', 's-btns');
+        this.btn(codeBtns, 's-redeem', 'Ativar Premium', true, function () { self.doRedeem(codeIn.value); });
+        plan.appendChild(codeBtns);
+      } else {
+        plan.appendChild(el('p', 's-text', 'Para ativar o Premium, crie ou acesse sua Conta Aura Premium (opcional) abaixo e peça a ativação ao responsável informando o e-mail da conta.'));
+      }
+      c.appendChild(plan);
+
+      // --- Conta Aura (Premium)
+      var s = el('div', 's-card'); s.appendChild(el('h2', '', 'Conta Aura Premium (opcional)'));
+      if (!Sync.configured()) {
+        s.appendChild(el('p', 's-text', 'A sincronização Premium não está configurada neste pacote. O plano Local funciona normalmente, com os dados só nesta TV.'));
+      } else if (!Sync.hasSession()) {
+        s.appendChild(el('p', 's-text', (Sync.status === 'expired' ? 'Sua sessão expirou. ' : '') +
+          'E-mail e senha criados aqui no app, só para sincronizar favoritos e progresso. Use a MESMA conta nas suas TVs. Não é a conta do seu serviço: URL, usuário e senha do serviço ficam só nesta TV.'));
+        var em = this.input(s, 's-email', 'text', 'E-mail', keepEmail);
+        var pw = this.input(s, 's-pass', 'password', 'Senha');
+        em._onDone = function () { Focus.set(pw); };
+        pw._onDone = function () { Focus.set(self.el.querySelector('[data-fid="s-login"]')); self.doAuth(false); };
+        var sb = el('div', 's-btns');
+        this.btn(sb, 's-login', 'Entrar', true, function () { self.doAuth(false); });
+        this.btn(sb, 's-signup', 'Criar conta', false, function () { self.doAuth(true); });
+        this.btn(sb, 's-recover', 'Esqueci a senha', false, function () { self.doRecover(); });
+        s.appendChild(sb);
+      } else {
+        this.row(s, 'Conta', (Sync.session.user && Sync.session.user.email) || '—');
+        this.row(s, 'Status', SYNC_LABELS[Sync.status] || Sync.status);
+        if (Sync.lastError && (Sync.status === 'error' || Sync.status === 'offline')) this.row(s, 'Detalhe', Sync.lastError);
+        if (Sync.isPremium()) {
+          this.row(s, 'Pendências', String(Sync.pendingCount()));
+          this.row(s, 'Última sincronização', Sync.lastSync ? new Date(Sync.lastSync).toLocaleTimeString('pt-BR') : '—');
+          this.row(s, 'Esta TV', Sync.deviceName());
+        }
+        var sb2 = el('div', 's-btns');
+        if (Sync.isPremium()) {
+          this.btn(sb2, 's-sync-now', 'Sincronizar agora', true, function () {
+            self.msg('Sincronizando…');
+            Sync.flush(true).then(function () { return Sync.pullAll(true); }).then(function () {
+              self.msg(''); Toast.show('Sincronização concluída'); self.render(true);
+            });
+          });
+        }
+        this.btn(sb2, 's-sync-out', 'Sair da conta', false, function () {
+          Modal.show({title: 'Sair da Conta Aura Premium?', text: 'Os dados continuam salvos nesta TV. Sem Premium ativo, nada é enviado para a nuvem.',
+            buttons: [{label: 'Sair', primary: true, action: function () { Sync.signOut(); self.render(false); }}, {label: 'Cancelar'}]});
+        });
+        this.btn(sb2, 's-delete-account', 'Excluir minha conta', false, function () {
+          Modal.show({title: 'Excluir a Conta Aura Premium?', text: 'Isso apaga sua conta e os dados sincronizados na nuvem. Os dados desta TV permanecem. Esta ação não pode ser desfeita.',
+            buttons: [{label: 'Excluir conta', primary: true, action: function () { self.doDeleteAccount(); }}, {label: 'Cancelar'}]});
+        });
+        s.appendChild(sb2);
+      }
+      var sm = el('p', 's-msg'); sm.id = 's-msg'; s.appendChild(sm);
+      c.appendChild(s);
+
+      // --- Provedores salvos
+      var a = el('div', 's-card'); a.appendChild(el('h2', '', 'Meu serviço'));
       var cr = Xtream.creds, ui = Xtream.userInfo || {};
       if (cr) {
         this.row(a, 'Servidor', hostOf(cr.server));
         this.row(a, 'Usuário', cr.username);
+        if (/^http:\/\//i.test(cr.server)) {
+          a.appendChild(el('p', 's-text warn', 'Este servidor usa HTTP sem criptografia: usuário e senha trafegam sem proteção nesta rede.'));
+        }
         if (ui.status) this.row(a, 'Situação', ui.status === 'Active' ? 'Ativa' : str(ui.status));
         if (ui.exp_date && +ui.exp_date > 0) this.row(a, 'Validade', new Date(+ui.exp_date * 1000).toLocaleDateString('pt-BR'));
         else if (ui.status) this.row(a, 'Validade', 'Sem data de expiração informada');
         if (ui.max_connections) this.row(a, 'Conexões', str(ui.active_cons || 0) + ' em uso de ' + ui.max_connections);
       }
       var ab = el('div', 's-btns');
-      this.btn(ab, 's-iptv-out', 'Trocar serviço', false, function () {
-        Modal.show({title: 'Trocar serviço?', text: 'Você voltará para a tela de conexão. Seu progresso e favoritos ficam guardados nesta TV.',
-          buttons: [{label: 'Trocar serviço', primary: true, action: logoutIptv}, {label: 'Cancelar'}]});
+      this.btn(ab, 's-provider-out', 'Sair / trocar de serviço', false, function () {
+        Modal.show({title: 'Sair / trocar de serviço?', text: 'Isso apaga a URL, o usuário e a senha do serviço salvos nesta TV e volta para a tela Conectar meu serviço. Progresso e favoritos ficam guardados.',
+          buttons: [{label: 'Sair e apagar dados do serviço', primary: true, action: logoutIptv}, {label: 'Cancelar'}]});
       });
       a.appendChild(ab);
       c.appendChild(a);
 
-      // --- Sincronização automática: nenhum login Supabase na TV.
-      var s = el('div', 's-card'); s.appendChild(el('h2', '', 'Conta Aura Premium (opcional)'));
-      s.appendChild(el('p', 's-text', 'Plano Local (grátis): favoritos e progresso ficam somente nesta TV. A Conta Aura Premium (opcional), com sincronização entre TVs, ainda não foi portada para esta base.'));
-      this.row(s, 'Status', SYNC_LABELS[Sync.status] || Sync.status);
-      if (Sync.lastError) this.row(s, 'Detalhe', Sync.lastError);
-      this.row(s, 'ID de sincronização', Sync.session && Sync.session.user ? Sync.session.user.id : 'Conecte para obter o ID');
-      this.row(s, 'ID do catálogo', Xtream.sourceId || '—');
-      this.row(s, 'Pendências', String(Sync.pendingCount()));
-      this.row(s, 'Última sincronização', Sync.lastSync ? new Date(Sync.lastSync).toLocaleTimeString('pt-BR') : '—');
-      var sb = el('div', 's-btns');
-      this.btn(sb, 's-sync-now', Sync.active() ? 'Sincronizar agora' : 'Reconectar sincronização', true, function () {
-        if (self.busy) return;
-        self.busy = true; self.msg('Sincronizando…');
-        var epoch = Sync.epoch;
-        var task = Sync.active() ? Sync.flush().then(function () { if (Sync.current(epoch)) return Sync.pullAll(); }) : Sync.connectIptv();
-        task.then(function () {
-          self.busy = false;
-          if (!Sync.current(epoch)) return;
-          self.render(true);
-          if (Sync.lastError) self.msg(Sync.lastError, true);
-          else Toast.show(Sync.active() ? 'Sincronização atualizada' : 'Sincronização indisponível');
-        }, function () { self.busy = false; if (Sync.current(epoch)) { self.render(true); self.msg('Não foi possível sincronizar agora.', true); } });
-      });
-      s.appendChild(sb);
-      var sm = el('p', 's-msg'); sm.id = 's-msg'; s.appendChild(sm);
-      c.appendChild(s);
+      // --- Controle parental
+      var pc = el('div', 's-card'); pc.appendChild(el('h2', '', 'Controle parental'));
+      if (!Parental.hasPin()) {
+        pc.appendChild(el('p', 's-text', 'Defina um PIN para ocultar categorias adultas do serviço. O PIN fica só nesta TV.'));
+        var pinNew = this.input(pc, 's-pin-new', 'password', 'Novo PIN (4 a 8 dígitos)');
+        var pinBtns = el('div', 's-btns');
+        this.btn(pinBtns, 's-pin-set', 'Definir PIN', true, function () { self.doSetPin(pinNew.value); });
+        pc.appendChild(pinBtns);
+      } else {
+        this.row(pc, 'Categorias adultas', Parental.filtering() ? 'Ocultas' : (Parental.hideAdult() ? 'Visíveis (desbloqueado)' : 'Visíveis'));
+        var pinIn = this.input(pc, 's-pin', 'password', 'PIN');
+        var pBtns = el('div', 's-btns');
+        if (Parental.unlocked) {
+          this.btn(pBtns, 's-pin-lock', 'Bloquear agora', true, function () {
+            Parental.unlocked = false; Parental.dirty = true;
+            Catalog.invalidateCats();
+            Toast.show('Categorias adultas ocultas');
+            self.render(false);
+          });
+        } else {
+          this.btn(pBtns, 's-pin-unlock', 'Desbloquear', true, function () { self.doUnlock(pinIn.value); });
+        }
+        this.btn(pBtns, 's-pin-hide', Parental.hideAdult() ? 'Não ocultar adultas' : 'Ocultar adultas', false, function () {
+          if (!Parental.unlocked && !Parental.checkPin(pinIn.value)) { self.msg('Informe o PIN para alterar.', true); return; }
+          Parental.setHideAdult(!Parental.hideAdult());
+          Catalog.invalidateCats();
+          self.render(false);
+        });
+        this.btn(pBtns, 's-pin-remove', 'Remover PIN', false, function () {
+          if (!Parental.checkPin(pinIn.value)) { self.msg('PIN incorreto.', true); return; }
+          Parental.removePin();
+          Catalog.invalidateCats();
+          Toast.show('PIN removido');
+          self.render(false);
+        });
+        pc.appendChild(pBtns);
+      }
+      c.appendChild(pc);
 
       // --- Armazenamento
       var st = el('div', 's-card'); st.appendChild(el('h2', '', 'Armazenamento'));
-      st.appendChild(el('p', 's-text', 'O catálogo fica em cache por até 6 horas. Limpe se o provedor adicionou categorias novas.'));
+      st.appendChild(el('p', 's-text', 'O catálogo fica em cache por até 6 horas. Limpe se o serviço adicionou categorias novas.'));
       var stb = el('div', 's-btns');
       this.btn(stb, 's-cache', 'Limpar cache do catálogo', false, function () {
         Catalog.clearPersisted(); Catalog.reset();
         Home.loadCats(false);
         Toast.show('Cache do catálogo limpo');
       });
+      this.btn(stb, 's-test-conn', 'Testar conexão do serviço', false, function () {
+        if (Demo.active) { Toast.show('Demonstração ativa: nenhum serviço conectado.'); return; }
+        if (!Xtream.creds) { Toast.show('Nenhum serviço conectado.'); return; }
+        self.msg('Testando conexão…');
+        Xtream.authenticate(Xtream.creds).then(function (ui) {
+          Xtream.userInfo = ui;
+          self.msg('Conexão OK: serviço respondeu e a conta está ativa.');
+          Toast.show('Conexão do serviço OK');
+        }, function (err) {
+          self.msg('Falha na conexão: ' + errMsg(err), true);
+        });
+      });
+      this.btn(stb, 's-fav-sort', 'Favoritos: ' + (LS.get('fav_sort', 'recent') === 'name' ? 'ordem alfabética' : 'mais recentes'), false, function () {
+        var next = LS.get('fav_sort', 'recent') === 'name' ? 'recent' : 'name';
+        LS.set('fav_sort', next);
+        Toast.show(next === 'name' ? 'Favoritos em ordem alfabética' : 'Favoritos por mais recentes');
+        Bus.emit('data-changed');
+        self.render(true);
+      });
       st.appendChild(stb);
       c.appendChild(st);
 
-      // --- Suporte: endereço definido pelo responsável pelo aplicativo.
+      // --- Privacidade
+      var pv = el('div', 's-card'); pv.appendChild(el('h2', '', 'Privacidade'));
+      pv.appendChild(el('p', 's-text',
+        'O Aura Player não fornece conteúdo, listas nem assinaturas. No plano Local, seus dados ficam só nesta TV. ' +
+        'No Premium, progresso e favoritos são sincronizados na sua Conta Aura Premium.'));
+      var pvb = el('div', 's-btns');
+      this.btn(pvb, 's-privacy', 'Ler a política de privacidade', false, function () { Screens.show('privacy'); });
+      pv.appendChild(pvb);
+      c.appendChild(pv);
+
+      // --- Suporte
       if (Support.email()) {
-        var support = el('div','s-card'); support.appendChild(el('h2','','Suporte e sugestões'));
-        this.row(support,'E-mail',Support.email());
-        support.appendChild(el('p','s-text','Problemas no aplicativo ou ideias de melhoria? Fale com a gente.'));
-        var supportButtons=el('div','s-btns');
-        this.btn(supportButtons,'s-support','Como entrar em contato',false,function () { Support.show(); });
+        var support = el('div', 's-card'); support.appendChild(el('h2', '', 'Suporte e sugestões'));
+        this.row(support, 'E-mail', Support.email());
+        support.appendChild(el('p', 's-text', 'Problemas no aplicativo ou ideias de melhoria? Fale com a gente.'));
+        var supportButtons = el('div', 's-btns');
+        this.btn(supportButtons, 's-support', 'Como entrar em contato', false, function () { Support.show(); });
         support.appendChild(supportButtons); c.appendChild(support);
       }
 
@@ -3292,6 +3824,116 @@
       var e = fid ? this.el.querySelector('[data-fid="' + fid + '"]') : null;
       if (e && isFocusable(e)) Focus.set(e, {noScroll: true});
       else { c.scrollTop = 0; Focus.first(c); }
+    },
+    doAuth: function (signup) {
+      var self = this;
+      if (this.busy) return;
+      var email = str($('s-email').value).replace(/^\s+|\s+$/g, ''), pw = str($('s-pass').value);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { this.msg('Informe um e-mail válido.', true); Focus.set($('s-email')); return; }
+      if (pw.length < 6) { this.msg('A senha precisa ter pelo menos 6 caracteres.', true); Focus.set($('s-pass')); return; }
+      this.busy = true;
+      this.msg(signup ? 'Criando conta…' : 'Entrando…');
+      var p = signup ? Sync.signUp(email, pw) : Sync.signIn(email, pw).then(function () { return 'ok'; });
+      p.then(function (res) {
+        self.busy = false;
+        if (res === 'confirm') { self.msg('Conta criada. Confirme o e-mail enviado e depois toque em "Entrar".'); return; }
+        Toast.show(Sync.isPremium() ? 'Premium ativo — sincronizando' : 'Conta conectada (plano Local)');
+        self.render(false);
+        Bus.emit('data-changed');
+      }, function (err) {
+        self.busy = false;
+        Log.warn('Falha na autenticação da conta Aura', err);
+        self.msg(authErrMsg(err), true);
+      });
+    },
+    doRecover: function () {
+      var self = this;
+      var email = str($('s-email').value).replace(/^\s+|\s+$/g, '');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { this.msg('Informe seu e-mail para recuperar a senha.', true); Focus.set($('s-email')); return; }
+      this.msg('Enviando e-mail de recuperação…');
+      Sync.resetPassword(email).then(function () {
+        self.msg('Se o e-mail tiver conta, você receberá um link para redefinir a senha.');
+      }, function (err) { self.msg(authErrMsg(err), true); });
+    },
+    doRedeem: function (code) {
+      var self = this;
+      code = str(code).replace(/^\s+|\s+$/g, '');
+      if (!code) { this.msg('Informe o código de ativação.', true); return; }
+      if (this.busy) return;
+      this.busy = true;
+      this.msg('Ativando Premium…');
+      Sync.redeemCode(code).then(function () {
+        self.busy = false;
+        if (Sync.isPremium()) { Toast.show('Premium ativado! Seus dados serão sincronizados.'); self.render(false); Bus.emit('data-changed'); }
+        else self.msg('Código aceito, mas a assinatura não apareceu ativa. Tente entrar novamente.', true);
+      }, function (err) {
+        self.busy = false;
+        Log.warn('Falha ao ativar Premium', err);
+        self.msg(authErrMsg(err), true);
+      });
+    },
+    doDeleteAccount: function () {
+      var self = this;
+      this.msg('Excluindo conta…');
+      Sync.deleteAccount().then(function () {
+        Toast.show('Conta excluída. Você continua no plano Local.');
+        self.render(false);
+      }, function (err) {
+        Log.warn('Falha ao excluir conta', err);
+        self.msg('Não foi possível excluir agora. ' + authErrMsg(err), true);
+      });
+    },
+    doSetPin: function (pin) {
+      pin = str(pin).replace(/\s+/g, '');
+      if (!/^\d{4,8}$/.test(pin)) { this.msg('O PIN deve ter de 4 a 8 dígitos.', true); return; }
+      Parental.setPin(pin);
+      Parental.unlocked = false;
+      Catalog.invalidateCats();
+      Toast.show('PIN definido — categorias adultas ocultas');
+      this.render(false);
+    },
+    doUnlock: function (pin) {
+      if (!Parental.checkPin(str(pin).replace(/\s+/g, ''))) { this.msg('PIN incorreto.', true); return; }
+      Parental.unlocked = true; Parental.dirty = true;
+      Catalog.invalidateCats();
+      Toast.show('Desbloqueado até bloquear de novo ou fechar o app');
+      this.render(false);
+    }
+  };
+
+  // =========================================================================
+  // PRIVACIDADE — texto dentro do app (versão pública em docs/privacidade.html)
+  // =========================================================================
+  var Privacy = {
+    el: null,
+    init: function () { this.el = $('screen-privacy'); },
+    onShow: function () {
+      var c = $('privacy-content');
+      c.innerHTML = '';
+      c.appendChild(el('h1', 's-title', 'Política de privacidade'));
+      var blocks = [
+        ['Player neutro', 'O Aura Player é apenas um reprodutor de mídia. Ele não fornece conteúdo, canais, filmes, séries, listas nem assinaturas. Você conecta a fonte do seu próprio provedor licenciado e é responsável por ter direitos sobre o conteúdo que acessa.'],
+        ['Plano Local (grátis)', 'Sem Premium ativo, nenhum dado é enviado para a nuvem. Ficam somente nesta TV: serviços salvos (URL, usuário e senha fornecidos por quem vende o serviço), progresso de reprodução, favoritos, PIN parental e caches do catálogo.'],
+        ['Credenciais do meu serviço', 'A URL, usuário e senha do seu serviço ficam guardados no armazenamento local da TV e são enviados somente ao servidor que você informou, para autenticar e reproduzir. Se esse servidor usa HTTP sem criptografia, as credenciais trafegam sem proteção na rede; o app avisa quando isso acontece.'],
+        ['Plano Premium (pago)', 'Com o Premium ativo, sincronizamos na sua Conta Aura Premium: e-mail da conta, progresso de reprodução, favoritos e um identificador aleatório desta TV. Não enviamos a senha do seu serviço. A sincronização só acontece com assinatura ativa verificada no servidor.'],
+        ['Exclusão', 'Você pode excluir sua Conta Aura Premium em Configurações, o que apaga a conta e os dados sincronizados na nuvem. Para apagar os dados locais, exclua os serviços salvos ou desinstale o app.'],
+        ['Contato', 'Dúvidas sobre privacidade: ' + (Support.email() || 'use o contato de suporte indicado na loja do aplicativo') + '. Política pública: aura-player-alpha.vercel.app/privacidade.html']
+      ];
+      for (var i = 0; i < blocks.length; i++) {
+        var card = el('div', 's-card');
+        card.appendChild(el('h2', '', blocks[i][0]));
+        card.appendChild(el('p', 's-text', blocks[i][1]));
+        c.appendChild(card);
+      }
+      var btns = el('div', 's-btns');
+      var back = el('div', 'btn btn-primary focusable', 'Voltar');
+      back.setAttribute('data-fid', 'pv-back');
+      back.setAttribute('role', 'button');
+      back._action = function () { Screens.back(); };
+      btns.appendChild(back);
+      c.appendChild(btns);
+      c.scrollTop = 0;
+      Focus.set(back);
     }
   };
 
@@ -3299,11 +3941,14 @@
   // Ações globais
   // =========================================================================
   function logoutIptv() {
-    if (Demo.active) { Store.flushNow(); Demo.exit(); return; }
     Store.flushNow();
-    Sync.signOut();
+    if (Demo.active) { Demo.exit(); return; }
+    // Trocar de serviço não desloga a Conta Aura Premium.
     Sync.selectAccount(null);
     LS.del('iptv_creds');
+    LS.del('last_login');
+    LS.del('profiles');
+    LS.del('active_profile_id');
     Xtream.setCreds(null);
     Xtream.userInfo = null;
     Catalog.reset();
@@ -3314,7 +3959,7 @@
     Store.flushNow();
     var closed = false;
     function doClose() { if (closed) return; closed = true; try { window.close(); } catch (e) { Log.warn('window.close falhou', e); } }
-    Sync.flush().then(doClose, doClose);
+    Sync.flush(true).then(doClose, doClose);
     setTimeout(doClose, 1500);
   }
   function askExit() {
@@ -3331,7 +3976,7 @@
       if (Xtream.creds !== creds) return;
       Log.warn('Validação da sessão do serviço', err);
       if (err.code === 'auth' || err.code === 'account') {
-        Modal.show({title: 'Meu serviço', text: errMsg(err) + ' Conecte-se novamente.', buttons: [{label: 'Ir para conexão', primary: true, action: logoutIptv}],
+        Modal.show({title: 'Meu serviço', text: errMsg(err) + ' Conecte-se novamente.', buttons: [{label: 'Sair e apagar dados do serviço', primary: true, action: logoutIptv}],
           onCancel: logoutIptv});
       } else {
         Toast.show('Não foi possível verificar o provedor agora. ' + errMsg(err), 4500);
@@ -3398,12 +4043,14 @@
     window.onerror = function (msg, src, line) { Log.error('Erro não tratado: ' + msg + ' (linha ' + line + ')'); };
 
     var creds = LS.get('iptv_creds', null);
-    if (creds && creds.server && creds.username && creds.password) Xtream.setCreds(creds);
+    if (creds && creds.server && creds.username && creds.password) {
+      Xtream.setCreds(creds);
+    }
     Sync.init();
 
-    Login.init(); Home.init(); Detail.init(); Player.init(); Settings.init();
+    Login.init(); Home.init(); Detail.init(); Player.init(); Settings.init(); Privacy.init();
     Screens.reg('login', Login); Screens.reg('home', Home); Screens.reg('detail', Detail);
-    Screens.reg('player', Player); Screens.reg('settings', Settings);
+    Screens.reg('player', Player); Screens.reg('settings', Settings); Screens.reg('privacy', Privacy);
 
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('mouseover', onMouseOver, false);
@@ -3414,13 +4061,13 @@
       if (document.hidden) {
         if (Player.active()) { Player.saveProgress(true); try { if (!Player.v.paused) Player.v.pause(); } catch (e) { Log.warn('pause ao ocultar', e); } }
         Store.flushNow();
-        Sync.flush();
+        Sync.flush(true);
       } else if (Sync.active()) {
         Sync.pullAll();
       }
     });
     window.addEventListener('beforeunload', function () { if (Player.active()) Player.saveProgress(false); Store.flushNow(); });
-    window.addEventListener('online', function () { if (Sync.active()) Sync.flush(); else Sync.connectIptv(); });
+    window.addEventListener('online', function () { if (Sync.active()) Sync.flush(true); });
 
     booting = false;
     $('boot').classList.add('hidden');
@@ -3435,7 +4082,18 @@
     } else {
       Screens.replace('login');
     }
-    if (Xtream.creds) Sync.connectIptv();
+    // Premium revalida no servidor a cada abertura (Sync.init/selectAccount).
+    var daysLeft = Sync.premiumDaysLeft();
+    if (daysLeft !== null && daysLeft <= 30) {
+      var today = new Date().toISOString().slice(0, 10);
+      if (LS.get('premium_expiry_notice_day', '') !== today) {
+        LS.set('premium_expiry_notice_day', today);
+        setTimeout(function () {
+          Toast.show(daysLeft <= 0 ? 'Seu Premium vence hoje. Sem renovação, volta ao Local sem apagar nada.'
+            : 'Seu Premium vence em ' + daysLeft + (daysLeft === 1 ? ' dia' : ' dias') + '.', 6000);
+        }, 1200);
+      }
+    }
     Log.info('Aura Player ' + APP_VERSION + ' iniciado');
   }
 

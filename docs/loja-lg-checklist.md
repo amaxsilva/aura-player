@@ -15,11 +15,11 @@
 > Itens marcados como testados pelo dono foram relatados por ele na TV LG
 > real sobre a base 1.1.4; a base mesclada ainda precisa de reteste.
 >
-> Resumo: ver contagem no relatório da mescla (base mesclada).
+> Resumo: 21 Pass · 2 N/A · 9 Pendente — testar na TV (total 32).
 
 | Seção | Item | Resultado | Evidência / observação |
 |---|---|---|---|
-| Conteúdo | Sem descrições sexualmente ofensivas ou apresentação injusta de sexualidade/gêneros | Pass | App sem conteúdo embutido; disclaimer de player neutro na tela inicial (app/index.html). PIN parental da branch LG ainda não portado para esta base. |
+| Conteúdo | Sem descrições sexualmente ofensivas ou apresentação injusta de sexualidade/gêneros | Pass | App sem conteúdo embutido; disclaimer de player neutro na tela inicial (app/index.html). PIN parental com ocultar categorias adultas portado; validar na TV real. |
 | Conteúdo | Sem violência realista, armas, crueldade animal ou apologia a crimes | Pass | Nenhum conteúdo, imagem ou texto desse tipo no app; conteúdo vem só da fonte do usuário. |
 | Conteúdo | Sem discriminação contra regiões, gêneros, gerações, religiões ou etnias | Pass | Textos da interface revisados; nenhum conteúdo embutido. |
 | Conteúdo | Sem incentivo a crime, fumo/bebida para jovens ou drogas ilícitas | Pass | Nenhum conteúdo embutido; player neutro sem listas. |
@@ -44,12 +44,12 @@
 | Privacidade e credenciais | Política de privacidade acessível | Pass | Dentro do app e pública em https://aura-player-alpha.vercel.app/privacidade.html |
 | Pacote e função | appinfo.json consistente (id, versão, ícones) | Pass | id com.amaxsilva.aura.player, versão 2.0.0 igual ao APP_VERSION, icon/largeIcon/splash da base em grade. |
 | Pacote e função | Compatibilidade ES5 para webOS antigos e sem id/termo antigo | Pass | Base ES5; termo antigo removido da interface/id (restam nomes internos legados de armazenamento/sync). |
-| Pacote e função | Busca e séries (lógica) | Pass | Busca/grade da base 1.1.4; EPG da branch LG ainda não portado. |
-| Pacote e função | Detecção de categoria adulta para controle parental | Pendente — portar | PIN parental da branch LG ainda não portado para esta base. |
+| Pacote e função | Busca e séries (lógica) | Pass | Busca global (filmes/séries/canais), EPG agora/a seguir na grade e no banner do player; lógica coberta por testes automatizados. |
+| Pacote e função | Detecção de categoria adulta para controle parental | Pass | PIN parental portado: ocultar categorias adultas, desbloquear/bloquear/remover; testes automatizados de detecção e filtro. Validar na TV real. |
 | Pacote e função | Modo demonstração para QA sem provedor | Pass | Botão 'Ver demonstração', catálogo fictício rotulado, streams abertos/públicos de teste, dados isolados pelo sourceId demo e sem sincronização. |
 | Pacote e função | Reprodução de mídia (ao vivo, filme, série) sem erros | Pendente — testar na TV | Dono reproduziu série real na TV LG OK; ao vivo/filme e demonstração ainda a testar nesta base mesclada. |
 | Pacote e função | Desempenho e memória em catálogos grandes | Pendente — testar na TV | Dono relatou desempenho OK na TV, com leve travamento ocasional entre capas; otimizações de capas aplicadas, retestar nesta base. |
-| Pacote e função | Premium: login, sincronização e retorno ao Local ao expirar | Pendente — testar na TV | Premium ainda não portado para esta base em grade (app roda em Local); banco dedicado e painel existem da branch LG. |
+| Pacote e função | Premium: login, sincronização e retorno ao Local ao expirar | Pendente — testar na TV | Premium portado (login/cadastro/recuperação/exclusão, entitlement 12 meses no servidor, sync favoritos/progresso, expirou volta ao Local sem apagar a TV) e coberto por testes; falta testar ponta a ponta na TV com conta/admin reais. |
 | Pacote e função | Pacote .ipk gerado e instalável | Pendente — testar na TV | .ipk gerado com ares-package nesta mescla; instalação na TV pelo dono pendente. |
 
 Fontes oficiais: App Self Checklist, App Approval Process e appinfo.json em webostv.developer.lge.com.

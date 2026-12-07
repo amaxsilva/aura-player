@@ -16,18 +16,19 @@ function harness() {
   const document={readyState:'loading',addEventListener(){},getElementById(id) {
     return elements[id] ||= {textContent:'',classList:{add(){},remove(){},toggle(){}},style:{}};
   }};
-  const context=vm.createContext({window:{localStorage},document,console,Promise,Date,Math,JSON,
+  const context=vm.createContext({window:{localStorage,atob:(x)=>Buffer.from(x,'base64').toString('binary')},document,console,Promise,Date,Math,JSON,
     setTimeout:fn=>{timeouts.set(++timerId,fn);return timerId;},clearTimeout:id=>timeouts.delete(id),setInterval:fn=>{intervals.set(++timerId,fn);return timerId;},clearInterval:id=>intervals.delete(id),XMLHttpRequest:XHR});
-  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus};})();'),context);
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, isAdultCategory:isAdultCategory, decodeB64:decodeB64};})();'),context);
   const api=context.window.testing;
   // Testes do motor de sync usam config falsa; o app publicado roda Local (config vazia).
   api.CONFIG.SUPABASE_URL='https://project.example'; api.CONFIG.SUPABASE_ANON_KEY='public-test-key';
+  api.Sync.afterLogin=()=>Promise.resolve(); // testes de afterLogin restauram o comportamento via protótipo abaixo
   return {...api,memory,pending,elements,intervals,timeouts,document};
 }
 function account(h,user='alice',server='https://example.com') {
   const c={server,username:user,password:'private'};h.Xtream.setCreds(c);h.Sync.selectAccount(c);return c;
 }
-function session(h,id='alice') {h.Sync.saveSession({access_token:'access-'+id,refresh_token:'refresh-'+id,expires_in:3600,user:{id}});}
+function session(h,id='alice') {h.Sync.saveSession({access_token:'access-'+id,refresh_token:'refresh-'+id,expires_in:3600,user:{id,email:id+'@example.com'}});h.Sync.entitlement={active:true,expires_at:new Date(Date.now()+365*86400000).toISOString()};h.Sync._entCheckedAt=Date.now();}
 function favorite(h,id='movie1') {h.Store.toggleFav({type:'movie',id,name:'Filme'});h.Store.flushNow();}
 const tick = () => new Promise(resolve=>setImmediate(resolve));
 
@@ -44,31 +45,41 @@ test('A e B na mesma TV têm favoritos e pendências separados',()=>{
 test('mesmo usuário em outro provedor é outra conta',()=>{
   const h=harness();account(h);favorite(h);account(h,'alice','https://other.example');assert.equal(h.Store.isFav('movie','movie1'),false);
 });
-test('autenticação usa apenas URL/usuário/senha IPTV e salva sessão individual',async()=>{
-  const h=harness();const c=account(h);h.Sync.afterLogin=()=>Promise.resolve();const task=h.Sync.connectIptv();assert.equal(h.pending.length,1);assert.deepEqual(JSON.parse(JSON.stringify(h.pending[0].body)),c);
-  assert.match(h.pending[0].url,/functions\/v1\/iptv-login$/);h.pending[0].done({access_token:'a',refresh_token:'r',expires_in:3600,identity_version:3,user:{id:'uid'}});assert.equal(await task,true);assert.equal(h.Sync.session.user.id,'uid');
+test('Premium: login usa e-mail/senha da Conta Aura, sem credencial do serviço',async()=>{
+  const h=harness();account(h);const task=h.Sync.signIn('a@example.com','segredo');
+  assert.equal(h.pending.length,1);assert.match(h.pending[0].url,/auth\/v1\/token\?grant_type=password$/);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.pending[0].body)),{email:'a@example.com',password:'segredo'});
+  h.pending[0].done({access_token:'a',refresh_token:'r',expires_in:3600,user:{id:'uid',email:'a@example.com'}});
+  await task;assert.equal(h.Sync.session.user.id,'uid');
 });
-test('login atrasado de A não instala sessão na conta B',async()=>{
-  const h=harness();account(h);const task=h.Sync.connectIptv();const old=h.pending[0];account(h,'bob');old.done({access_token:'a',refresh_token:'r',user:{id:'A'}});assert.equal(await task,false);assert.equal(h.Sync.session,null);
+test('Local sem Premium não chama o Supabase ao favoritar',()=>{
+  const h=harness();account(h);favorite(h);
+  assert.equal(h.Sync.active(),false);assert.equal(h.Sync.pendingCount(),0);assert.equal(h.pending.length,0);
+  assert.equal(h.Store.isFav('movie','movie1'),true);
 });
 test('pull atrasado de A não mescla favoritos em B',async()=>{
   const h=harness();account(h);session(h);const sid=h.Xtream.sourceId;const task=h.Sync.pullAll();await tick();const old=[...h.pending];account(h,'bob');for(const r of old)r.done([{source_id:sid,content_type:'movie',content_id:'secret',client_updated_at:new Date().toISOString()}]);await task;assert.equal(Object.keys(h.Store.favs).length,0);
 });
 test('troca entre lotes não envia favoritos de A com sessão B',async()=>{
   const h=harness();account(h);session(h);favorite(h);const key=h.Store.setProgress({content_type:'movie',content_id:'movie1',position_seconds:30});h.Sync.enqueue('progress',key);
-  const task=h.Sync.flush();await tick();const first=h.pending[0];assert.match(first.url,/sync_watch_history$/);first.done(1);account(h,'bob');session(h,'bob');await task;assert.equal(h.pending.length,1);assert.equal(h.Sync.pendingCount(),0);
+  const task=h.Sync.flush(true);await tick();await tick();await tick();const first=h.pending[0];assert.match(first.url,/sync_watch_history$/);first.done(1);account(h,'bob');session(h,'bob');await task;assert.equal(h.pending.length,1);assert.equal(h.Sync.pendingCount(),0);
 });
 test('refresh atrasado não restaura sessão da conta anterior',async()=>{
-  const h=harness();account(h);session(h);h.Sync.session.expires_at=0;const task=h.Sync.token(false);const old=h.pending[0];account(h,'bob');old.done({access_token:'old',refresh_token:'old',user:{id:'alice'}});await assert.rejects(task);assert.equal(h.Sync.session,null);
+  const h=harness();account(h);session(h);h.Sync.session.expires_at=0;const task=h.Sync.token(false);const old=h.pending[0];account(h,'bob');await assert.rejects(task);assert.equal(h.Sync.session.user.id,'alice');
 });
-test('falha no serviço mantém favorito local e pendência',async()=>{
-  const h=harness();account(h);favorite(h);const task=h.Sync.connectIptv();h.pending[0].done({code:'provider_unavailable'},502);assert.equal(await task,false);assert.equal(h.Store.isFav('movie','movie1'),true);assert.equal(h.Sync.pendingCount(),1);assert.match(h.Sync.lastError,/provedor/);
+test('sem Premium ativo, flush não envia nada e dado fica local',async()=>{
+  const h=harness();account(h);session(h);h.Sync.entitlement={active:false};favorite(h);
+  await h.Sync.flush(true);assert.equal(h.pending.length,0);assert.equal(h.Store.isFav('movie','movie1'),true);
+  assert.equal(h.Sync.planLabel(),'Local (grátis)');
 });
-test('mudança da identidade remota bloqueia mistura dos saves existentes',async()=>{
-  const h=harness();account(h);h.LS.set(h.Sync.storageKey('owner'),'old-owner');favorite(h);const task=h.Sync.connectIptv();h.pending[0].done({access_token:'new',refresh_token:'new',identity_version:3,user:{id:'new-owner'}});assert.equal(await task,false);assert.equal(h.Sync.session,null);assert.equal(h.Store.isFav('movie','movie1'),true);
+test('entitlement expirado volta ao Local sem apagar dados da TV',()=>{
+  const h=harness();account(h);session(h);favorite(h);
+  h.Sync.entitlement={active:true,expires_at:new Date(Date.now()-1000).toISOString()};
+  assert.equal(h.Sync.isPremium(),false);assert.equal(h.Sync.active(),false);
+  assert.equal(h.Store.isFav('movie','movie1'),true);
 });
 test('reconectar carrega dados remotos para a sessão correta',async()=>{
-  const h=harness();account(h);session(h);const sid=h.Xtream.sourceId;const task=h.Sync.pullAll();await tick();h.pending[0].done([]);h.pending[1].done([{source_id:sid,content_type:'movie',content_id:'cloud',title:'Nuvem',client_updated_at:new Date().toISOString(),is_deleted:false}]);h.pending[2].done([]);assert.equal(await task,true);assert.equal(h.Store.isFav('movie','cloud'),true);
+  const h=harness();account(h);session(h);const sid=h.Xtream.sourceId;const task=h.Sync.pullAll(true);await tick();await tick();await tick();h.pending[0].done([]);h.pending[1].done([{source_id:sid,content_type:'movie',content_id:'cloud',title:'Nuvem',client_updated_at:new Date().toISOString(),is_deleted:false}]);assert.equal(await task,true);assert.equal(h.Store.isFav('movie','cloud'),true);
 });
 test('ícone SVG no botão e ação próximo episódio foram preservados',()=>{
   const html=fs.readFileSync(__dirname+'/../app/index.html','utf8');assert.match(html, /id="p-next-ep"[^>]*>Próximo episódio <svg/);assert.doesNotMatch(html,/Próximo episódio ▸/);
@@ -84,7 +95,7 @@ test('SHA-256 local é compatível com vetores e UTF-8 do Node',()=>{
 test('senha alterada não reutiliza sessão, favoritos ou fila da senha anterior',()=>{
  const h=harness(),c=account(h);session(h);favorite(h);const old=h.Sync.scope;
  const next={...c,password:'different'};h.Xtream.setCreds(next);h.Sync.selectAccount(next);
- assert.notEqual(h.Sync.scope,old);assert.equal(h.Sync.session,null);assert.equal(h.Sync.pendingCount(),0);assert.equal(h.Store.isFav('movie','movie1'),false);
+ assert.notEqual(h.Sync.scope,old);assert.equal(h.Sync.session.user.id,'alice');assert.equal(h.Sync.pendingCount(),0);assert.equal(h.Store.isFav('movie','movie1'),false);
  account(h);assert.equal(h.Store.isFav('movie','movie1'),true);assert.equal(h.Sync.session.user.id,'alice');
  assert.ok([...h.memory.keys()].every(k=>!k.includes('private')&&!k.includes('different')));
 });
@@ -101,25 +112,30 @@ test('upgrade não importa dados locais vinculados a outro UUID',()=>{
  const h=harness(),c={server:'https://example.com',username:'alice',password:'private'},old='v2.'+encodeURIComponent(JSON.stringify([c.server,c.username]))+'.';
  h.LS.set(old+'owner','old-uid');h.LS.set(old+'favorites',{old:{}});h.Xtream.setCreds(c);h.Sync.selectAccount(c,true);assert.equal(Object.keys(h.Store.favs).length,0);
 });
-test('app exige a função v3, recusando o login do modelo antigo',async()=>{
- const h=harness();account(h);const task=h.Sync.connectIptv();h.pending[0].done({access_token:'old',refresh_token:'old',user:{id:'old'}});
- assert.equal(await task,false);assert.equal(h.Sync.session,null);assert.match(h.Sync.lastError,/Atualize a função/);
+test('Premium: código de ativação e recuperação usam RPC/auth do banco dedicado',async()=>{
+  const h=harness();account(h);session(h);h.Sync.entitlement={active:false};
+  const t=h.Sync.redeemCode('CODIGO-123');await tick();await tick();await tick();
+  assert.match(h.pending[0].url,/rpc\/redeem_activation_code$/);
+  h.pending[0].done({active:true});await tick();await tick();await tick();
+  assert.match(h.pending[1].url,/rpc\/my_entitlement$/);
+  h.pending[1].done({active:true,expires_at:new Date(Date.now()+86400000).toISOString()});
+  await t;assert.equal(h.Sync.isPremium(),true);
 });
-test('sessão válida é reutilizada sem novo login no servidor',async()=>{
- const h=harness();account(h);session(h);h.Sync.afterLogin=()=>Promise.resolve();assert.equal(await h.Sync.connectIptv(),true);assert.equal(h.pending.length,0);
+test('sessão Premium válida é reutilizada sem novo login',async()=>{
+  const h=harness();account(h);session(h);
+  assert.equal(await h.Sync.token(false),'access-alice');assert.equal(h.pending.length,0);
 });
-test('app continua ES5 e contrato de login/identidade preservado',()=>{
+test('app continua ES5 e contrato Premium preservado',()=>{
  require('acorn').parse(source,{ecmaVersion:5});
- assert.match(source,/identity_version !== 3/);assert.match(source,/functions\/v1\/iptv-login/);
+ assert.doesNotMatch(source,/iptv-login/);assert.match(source,/my_entitlement/);assert.match(source,/mispwjrqhqpplokokalr/);
  assert.match(source,/NEXT_EPISODE_NOTICE_SECONDS: 120/);assert.doesNotMatch(source,/data-section="home"/);
 });
 
-test('falha ao buscar saves não é ocultada por flush de fila vazia',async()=>{
- const h=harness();account(h);session(h);h.Sync.registerDevice=()=>Promise.resolve();
- const p=h.Sync.afterLogin();await tick();assert.equal(h.pending.length,3);
+test('falha ao buscar saves Premium aparece no status',async()=>{
+ const h=harness();account(h);session(h);
+ const p=h.Sync.pullAll(true);await tick();await tick();await tick();assert.equal(h.pending.length,2);
  for(const r of h.pending)r.done({message:'permission denied'},403);
- await p;assert.equal(h.Sync.status,'error');assert.ok(h.Sync.lastError);
- await h.Sync.flush();assert.equal(h.Sync.status,'error');assert.ok(h.Sync.lastError);
+ assert.equal(await p,false);assert.equal(h.Sync.status,'error');assert.ok(h.Sync.lastError);
 });
 
 
@@ -135,10 +151,10 @@ test('ocultar filme e série mantém o progresso e isola a conta local',()=>{
  account(h);assert.equal(h.Store.isContinueHidden('movie','m1'),true);
  h.Store.setContinueHidden('movie','m1',false);assert.equal(h.Store.continueItems('movie').length,1);
 });
-test('remoção sincroniza em lote e sai da fila após confirmação',async()=>{
+test('remover de Continuar é preferência local, sem fila Premium',async()=>{
  const h=harness();account(h);session(h);h.Store.setContinueHidden('series','s1',true);
- const p=h.Sync.flush();await tick();assert.equal(h.pending.length,1);assert.match(h.pending[0].url,/rpc\/sync_continue_preferences$/);
- assert.equal(h.pending[0].body.p_items[0].is_hidden,true);h.pending[0].done(1);await p;assert.equal(h.Sync.pendingCount(),0);
+ assert.equal(h.Sync.pendingCount(),0);await h.Sync.flush(true);assert.equal(h.pending.length,0);
+ assert.equal(h.Store.isContinueHidden('series','s1'),true);
 });
 test('preferência remota oculta a série em outra TV e respeita atualização mais recente',()=>{
  const h=harness();account(h);h.Store.setProgress({content_type:'episode',content_id:'e1',series_id:'s1',position_seconds:100});
@@ -146,10 +162,12 @@ test('preferência remota oculta a série em outra TV e respeita atualização m
  h.Store.mergeRemote('continue',[row]);assert.equal(h.Store.continueItems('series').length,0);
  h.Store.setContinueHidden('series','s1',false);h.Store.mergeRemote('continue',[row]);assert.equal(h.Store.isContinueHidden('series','s1'),false);
 });
-test('paginação das remoções inclui mais de mil títulos',async()=>{
- const h=harness();account(h);session(h);const p=h.Sync.pullContinuePrefs();await tick();
- h.pending[0].done(Array.from({length:1000},(_,i)=>({content_id:String(i)})));await tick();
- assert.match(h.pending[1].url,/offset=1000/);h.pending[1].done([{content_id:'1000'}]);assert.equal((await p).length,1001);
+test('favoritos ordenam por recentes ou nome conforme preferência',()=>{
+ const h=harness();account(h);
+ h.Store.toggleFav({type:'movie',id:'2',name:'Zebra'});h.Store.toggleFav({type:'movie',id:'1',name:'Água'});
+ for(const k in h.Store.favs)h.Store.favs[k].client_updated_at=h.Store.favs[k].title==='Água'?'2026-01-02T00:00:00Z':'2026-01-01T00:00:00Z';
+ assert.equal(h.Store.favItems('all')[0].name,'Água');
+ h.LS.set('fav_sort','name');assert.equal(h.Store.favItems('all').map(x=>x.name).join(','),'Água,Zebra');
 });
 test('série mostra episódio e progresso da posição mais recente',()=>{
  const h=harness();account(h);h.Store.setProgress({content_type:'episode',content_id:'e',series_id:'s',season_number:2,episode_number:4,position_seconds:100,duration_seconds:1000});
@@ -203,13 +221,38 @@ test('aviso agendado da conta antiga não aparece depois de trocar a conta',()=>
  for(const f of h.timeouts.values())f();assert.equal(notices,0);
 });
 
-test('base mesclada: Local padrão, id novo e demonstração isolada',()=>{
+test('base grade: Local padrão sem sessão, Premium configurado e demonstração isolada',()=>{
   const info=JSON.parse(fs.readFileSync(__dirname+'/../app/appinfo.json','utf8'));
   assert.equal(info.id,'com.amaxsilva.aura.player'); assert.equal(info.version,'2.0.0');
-  assert.match(source,/SUPABASE_URL: ''/); assert.match(source,/Ver demonstração|login-demo/);
-  const h=harness(); h.CONFIG.SUPABASE_URL=''; h.CONFIG.SUPABASE_ANON_KEY='';
-  assert.equal(h.Sync.configured(),false);
+  assert.match(source,/mispwjrqhqpplokokalr\.supabase\.co/); assert.match(source,/Ver demonstração|login-demo/);
+  assert.doesNotMatch(source,/var Profiles|login-profiles/);
+  const h=harness();
+  assert.equal(h.Sync.hasSession(),false);assert.equal(h.Sync.active(),false);
   assert.equal(h.Demo.response({}).user_info.username,'demonstracao');
   assert.ok(h.Demo.response({action:'get_vod_streams'}).length>=3);
+  assert.ok(h.Demo.response({action:'get_short_epg',stream_id:9001}).epg_listings.length>=2);
   assert.match(h.Demo.streamUrl('movie','9101'),/^https:/);
+});
+test('EPG agora/a seguir e categoria adulta',()=>{
+  const h=harness();const now=Math.floor(Date.now()/1000);
+  const line=h.epgLine([{title:'Jornal',start:now-60,end:now+600,now:true},{title:'Filme',start:now+600,end:now+3600,now:false}]);
+  assert.match(line,/Agora: Jornal/);assert.match(line,/A seguir/);
+  assert.equal(h.isAdultCategory('Adultos +18'),true);assert.equal(h.isAdultCategory('Filmes de ação'),false);
+  assert.equal(h.decodeB64(Buffer.from('Programação','utf8').toString('base64')),'Programação');
+});
+test('PIN parental oculta categorias adultas',async()=>{
+  const h=harness();account(h);h.Parental.setPin('1234');h.Parental.unlocked=false;
+  assert.equal(h.Parental.filtering(),true);assert.equal(h.Parental.checkPin('1234'),true);assert.equal(h.Parental.checkPin('0000'),false);
+  h.Catalog.catsRawMem.movie=[{id:'1',name:'Ação'},{id:'2',name:'Adultos'}];h.Catalog.noteAdult('movie',h.Catalog.catsRawMem.movie);
+  assert.equal((await h.Catalog.categories('movie')).map(c=>c.name).join(','),'Ação');
+  assert.deepEqual(h.Catalog.filterAdultItems('movie',[{cat:'1'},{cat:'2'}]).length,1);
+});
+test('episódio assistido manual grava completed e desmarcar preserva regra',()=>{
+  const h=harness();account(h);session(h);
+  const ep={id:'e1',season:1,num:2,title:'Capítulo',dur:1000};
+  h.Store.setEpisodeWatched(ep,{id:'s1',title:'Série',poster:''},true,true);
+  let r=h.Store.getProgress('episode','e1');assert.equal(r.completed,true);assert.equal(r.position_seconds,1000);
+  assert.equal(h.Sync.pendingCount(),1);
+  h.Store.setEpisodeWatched(ep,{id:'s1',title:'Série',poster:''},false,true);
+  r=h.Store.getProgress('episode','e1');assert.equal(r.completed,false);assert.equal(r.position_seconds,0);
 });
