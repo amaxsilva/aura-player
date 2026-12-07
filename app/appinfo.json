@@ -5,14 +5,15 @@
   "type": "web",
   "main": "index.html",
   "title": "Aura Player",
-  "appDescription": "Reprodutor de mídia para suas próprias fontes",
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
   "bgColor": "#07090e",
-  "iconColor": "#07090e",
-  "splashColor": "#07090e",
   "resolution": "1920x1080",
   "disableBackHistoryAPI": true,
   "handlesRelaunch": false,
-  "requiredACG": []
+  "requiredACG": [],
+  "splashBackground": "splash.png",
+  "iconColor": "#07090e",
+  "appDescription": "Reprodutor de mídia para suas próprias fontes",
+  "splashColor": "#07090e"
 }
