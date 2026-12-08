@@ -155,6 +155,50 @@
     var d = new Date(num(ts) * 1000);
     return isFinite(d.getTime()) ? pad(d.getHours()) + ':' + pad(d.getMinutes()) : '';
   }
+  // Texto vindo do serviço: remove marcação e espaços repetidos.
+  // Campo ausente continua ausente — detalhe nunca é inventado.
+  function cleanText(v) {
+    return str(v).replace(/<[^>]*>/g, ' ')
+      .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
+      .replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+  }
+  // "01:47:00", "107 min", "1h47" ou segundos -> "1h 47min" / "47min".
+  function fmtDurationText(v, secs) {
+    var s = num(secs), m;
+    if (!s) {
+      var t = cleanText(v);
+      if (!t) return '';
+      m = /^(\d+):(\d{2})(?::(\d{2}))?$/.exec(t);
+      if (m) s = (+m[1]) * 3600 + (+m[2]) * 60 + (+(m[3] || 0));
+      else {
+        m = /(\d+)\s*h(?:\s*(\d+)\s*(?:min|m)?)?/i.exec(t);
+        if (m) s = (+m[1]) * 3600 + (+(m[2] || 0)) * 60;
+        else if (/^\d+$/.test(t)) s = (+t) * 60;   // número solto do serviço = minutos
+        else return t;
+      }
+    }
+    if (!s) return '';
+    var mins = Math.round(s / 60), h = Math.floor(mins / 60);
+    return h ? h + 'h' + (mins % 60 ? ' ' + pad(mins % 60) + 'min' : '') : mins + 'min';
+  }
+  // Classificação indicativa como o serviço mandar: "16", "L", "PG-13"...
+  function ageRatingText(v) {
+    var t = cleanText(v).toUpperCase();
+    if (!t || t === '0' || t === 'NR' || t === 'N/A') return '';
+    if (t === 'L' || t === 'LIVRE' || t === 'G') return 'Livre';
+    if (/^\d{1,2}$/.test(t)) return t + ' anos';
+    return t.length <= 8 ? t : '';
+  }
+  function ratingText(r) {
+    r = num(r);
+    return r > 0 ? '★ ' + (Math.round(r * 10) / 10).toFixed(1).replace('.', ',') : '';
+  }
+  // Elenco/direção: no máximo alguns nomes, sem cortar no meio da palavra.
+  function peopleText(v, max) {
+    var parts = cleanText(v).split(/\s*[,;]\s*/), out = [];
+    for (var i = 0; i < parts.length && out.length < (max || 6); i++) if (parts[i]) out.push(parts[i]);
+    return out.join(', ');
+  }
 
   var Scale = { s: 1 };
   function applyScale() {
@@ -574,12 +618,16 @@
   function slim(type, r) {
     var o;
     if (type === 'movie') {
-      o = {type: 'movie', id: str(r.stream_id), name: str(r.name), img: str(r.stream_icon), rating: num(r.rating),
+      o = {type: 'movie', id: str(r.stream_id), name: str(r.name), img: str(r.stream_icon),
+           rating: num(r.rating) || (num(r.rating_5based) ? num(r.rating_5based) * 2 : 0),
            ext: str(r.container_extension) || 'mp4', cat: str(r.category_id)};
       if (r.year) o.year = str(r.year).slice(0, 4);
+      if (r.genre) o.genre = cleanText(r.genre);
     } else if (type === 'series') {
-      o = {type: 'series', id: str(r.series_id), name: str(r.name), img: str(r.cover), rating: num(r.rating),
+      o = {type: 'series', id: str(r.series_id), name: str(r.name), img: str(r.cover),
+           rating: num(r.rating) || (num(r.rating_5based) ? num(r.rating_5based) * 2 : 0),
            cat: str(r.category_id)};
+      if (r.genre) o.genre = cleanText(r.genre);
       var rd = str(r.releaseDate || r.release_date || r.year);
       if (rd) o.year = rd.slice(0, 4);
     } else {
@@ -788,8 +836,9 @@
   // Store — progresso e favoritos locais (fonte imediata da interface)
   // =========================================================================
   var Store = {
-    progress: {}, favs: {}, continuePrefs: {}, seriesKnown: {}, _t: null,
+    progress: {}, favs: {}, continuePrefs: {}, seriesKnown: {}, _t: null, profileId: 'principal',
     load: function () {
+      this.profileId = ViewerProfiles.effectiveId();
       var p = LS.get(Sync.storageKey('progress'), {}), f = LS.get(Sync.storageKey('favorites'), {});
       this.progress = (p && typeof p === 'object' && !isArr(p)) ? p : {};
       this.favs = (f && typeof f === 'object' && !isArr(f)) ? f : {};
@@ -831,10 +880,14 @@
     flushNow: function () {
       if (this._t) { clearTimeout(this._t); this._t = null; }
       this.trim(CONFIG.MAX_LOCAL_PROGRESS);
-      if (!LS.set(Sync.storageKey('progress'), this.progress)) { this.trim(150); LS.set(Sync.storageKey('progress'), this.progress); }
-      LS.set(Sync.storageKey('favorites'), this.favs);
-      LS.set(Sync.storageKey('continue_preferences'), this.continuePrefs);
-      LS.set(Sync.storageKey('series_known'), this.seriesKnown);
+      // Grava nas chaves do perfil CARREGADO, não do efetivo: ao expirar o
+      // Premium o efetivo já voltou ao Principal, mas os dados em memória
+      // ainda são do outro perfil e não podem cair nas chaves erradas.
+      var pid = this.profileId;
+      if (!LS.set(Sync.storageKeyFor('progress', pid), this.progress)) { this.trim(150); LS.set(Sync.storageKeyFor('progress', pid), this.progress); }
+      LS.set(Sync.storageKeyFor('favorites', pid), this.favs);
+      LS.set(Sync.storageKeyFor('continue_preferences', pid), this.continuePrefs);
+      LS.set(Sync.storageKeyFor('series_known', pid), this.seriesKnown);
     },
     trim: function (max) {
       var keys = [], k;
@@ -982,7 +1035,7 @@
         var k = row.source_id + '|' + row.content_type + '|' + row.content_id, local = map[k];
         if (local && toMs(local.client_updated_at) >= toMs(row.client_updated_at)) continue;
         var rec = {};
-        for (var f in row) { if (row.hasOwnProperty(f) && f !== 'user_id' && f !== 'id') rec[f] = row[f]; }
+        for (var f in row) { if (row.hasOwnProperty(f) && f !== 'user_id' && f !== 'id' && f !== 'profile_id') rec[f] = row[f]; }
         if (kind === 'progress') {
           rec.position_seconds = num(rec.position_seconds);
           rec.duration_seconds = rec.duration_seconds === null ? null : num(rec.duration_seconds);
@@ -1034,6 +1087,182 @@
 
 
   // =========================================================================
+  // ViewerProfiles — perfis de exibição do Premium (quem está assistindo).
+  // NÃO são perfis de serviço: continua um serviço conectado por vez, com a
+  // credencial só na TV. Cada perfil tem favoritos, Continuar assistindo,
+  // episódios assistidos e selo de episódio novo separados. Os dados que já
+  // existiam são o perfil "Principal" (mesmas chaves locais de sempre).
+  // Local (grátis) ou Premium expirado: só o Principal, sem apagar os
+  // outros perfis. Na nuvem depende da migração 004; sem ela, os perfis
+  // funcionam nesta TV e o sync dos demais perfis aguarda (sem misturar).
+  // =========================================================================
+  var PROFILE_COLORS = ['#3ee0c5', '#f5c518', '#ff6b9d', '#7c8cff', '#ff8a5c', '#9be15d'];
+  var ViewerProfiles = {
+    MAX: 3, serverState: 'unknown', // unknown | ok | missing (migração 004)
+    accountKey: function () {
+      var u = Sync.session && Sync.session.user;
+      return u && u.id ? 'u.' + u.id : 'local';
+    },
+    listKey: function () { return 'viewer_profiles.' + this.accountKey(); },
+    activeKey: function () { return 'viewer_profile_active.' + this.accountKey(); },
+    defaultProfile: function () { return {id: 'principal', name: 'Principal', color: PROFILE_COLORS[0], isDefault: true, serverId: null}; },
+    list: function () {
+      var raw = LS.get(this.listKey(), null), out = [], seen = {}, i, p;
+      if (isArr(raw)) {
+        for (i = 0; i < raw.length && out.length < this.MAX; i++) {
+          p = raw[i];
+          if (!p || !p.id || seen[p.id]) continue;
+          seen[p.id] = 1;
+          out.push({id: str(p.id), name: cleanText(p.name) || 'Perfil', color: str(p.color) || PROFILE_COLORS[out.length % PROFILE_COLORS.length],
+            isDefault: !!p.isDefault, serverId: p.serverId ? str(p.serverId) : null, dirty: !!p.dirty});
+        }
+      }
+      if (!out.length) out.push(this.defaultProfile());
+      var hasDefault = false;
+      for (i = 0; i < out.length; i++) if (out[i].isDefault) hasDefault = true;
+      if (!hasDefault) out[0].isDefault = true;
+      return out;
+    },
+    save: function (list) { LS.set(this.listKey(), list.slice(0, this.MAX)); },
+    byId: function (id) {
+      var l = this.list();
+      for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i];
+      return null;
+    },
+    activeId: function () {
+      var id = LS.get(this.activeKey(), 'principal');
+      return this.byId(id) ? id : 'principal';
+    },
+    // Perfil cujos dados a interface usa agora.
+    effectiveId: function () {
+      if (Demo.active || !Sync.isPremium()) return 'principal';
+      return this.activeId();
+    },
+    current: function () { return this.byId(this.effectiveId()) || this.defaultProfile(); },
+    serverId: function () { var p = this.current(); return p && p.serverId ? p.serverId : null; },
+    serverOk: function () { return this.serverState === 'ok'; },
+    serverMessage: function () {
+      if (this.serverState === 'missing') return 'Os perfis já funcionam nesta TV. Para sincronizar os perfis entre TVs, falta aplicar a atualização 004 no banco Premium (aguardando aprovação). Nada foi apagado.';
+      return '';
+    },
+    create: function (name, color) {
+      if (!Sync.isPremium()) return null;
+      var l = this.list();
+      if (l.length >= this.MAX) return null;
+      var p = {id: uuid(), name: cleanText(name).slice(0, 30) || ('Perfil ' + (l.length + 1)),
+        color: color || PROFILE_COLORS[l.length % PROFILE_COLORS.length], isDefault: false, serverId: null, dirty: true};
+      l.push(p); this.save(l);
+      this.refreshFromServer();
+      return p;
+    },
+    update: function (id, name, color) {
+      var l = this.list(), found = null;
+      for (var i = 0; i < l.length; i++) {
+        if (l[i].id === id) {
+          if (cleanText(name)) l[i].name = cleanText(name).slice(0, 30);
+          if (color) l[i].color = color;
+          l[i].dirty = true; found = l[i];
+        }
+      }
+      if (found) { this.save(l); this.refreshFromServer(); }
+      return found;
+    },
+    remove: function (id) {
+      var l = this.list(), p = this.byId(id);
+      if (!p || p.isDefault || l.length <= 1) return false;
+      if (this.effectiveId() === id) this.switchTo('principal');
+      // Apaga os dados locais deste perfil no serviço atual.
+      var kinds = ['progress', 'favorites', 'continue_preferences', 'series_known', 'pending'];
+      for (var i = 0; i < kinds.length; i++) LS.del(Sync.storageKeyFor(kinds[i], id));
+      LS.del('subtitle_prefs.' + id);
+      this.save(l.filter(function (x) { return x.id !== id; }));
+      if (this.serverOk() && p.serverId && Sync.active()) {
+        Sync.rest('DELETE', 'viewer_profiles?id=eq.' + encodeURIComponent(p.serverId)).then(null, function (err) {
+          Log.warn('Falha ao excluir perfil na nuvem', err);
+        });
+      }
+      Bus.emit('data-changed');
+      return true;
+    },
+    // Troca o perfil ativo recarregando favoritos/progresso dele.
+    switchTo: function (id) {
+      if (!this.byId(id)) return false;
+      if (Store.profileId === id && this.activeId() === id) return true;
+      Store.flushNow();
+      if (Sync.scope) LS.set(Sync.storageKey('pending'), Sync.pending);
+      LS.set(this.activeKey(), id);
+      var pending = Sync.scope ? LS.get(Sync.storageKey('pending'), {}) : {};
+      Sync.pending = pending && typeof pending === 'object' && !isArr(pending) ? pending : {};
+      Store.load();
+      Bus.emit('data-changed'); Bus.emit('fav-changed');
+      if (Sync.active()) {
+        var self = this;
+        this.refreshFromServer().then(function () { return Sync.pullAll(true); }).then(function () { return Sync.flush(true); })
+          .then(null, function (err) { Log.warn('Sync ao trocar de perfil', err); });
+      }
+      return true;
+    },
+    // Entitlement/sessão mudou: se o perfil efetivo mudou, recarrega os dados.
+    onEntitlementChanged: function () {
+      var eff = this.effectiveId();
+      if (Store.profileId === eff) return;
+      Store.flushNow();
+      if (Sync.scope) LS.set(Sync.storageKeyFor('pending', Store.profileId), Sync.pending);
+      var pending = Sync.scope ? LS.get(Sync.storageKey('pending'), {}) : {};
+      Sync.pending = pending && typeof pending === 'object' && !isArr(pending) ? pending : {};
+      Store.load();
+      Bus.emit('data-changed'); Bus.emit('fav-changed');
+    },
+    // Busca os perfis da conta e sobe os criados nesta TV. Sem a migração
+    // 004 a tabela não existe: marca 'missing' e segue só local, sem erro
+    // para o usuário além da mensagem nas Configurações.
+    refreshFromServer: function () {
+      var self = this;
+      if (!Sync.active() || this.serverState === 'missing') return Promise.resolve(false);
+      return Sync.rest('GET', 'viewer_profiles?select=id,name,color,is_default,sort_order&order=sort_order.asc,created_at.asc').then(function (rows) {
+        self.serverState = 'ok';
+        var l = self.list(), i, j;
+        if (isArr(rows)) {
+          for (i = 0; i < rows.length; i++) {
+            var r = rows[i], local = null;
+            for (j = 0; j < l.length; j++) if (l[j].serverId === r.id || l[j].id === r.id) local = l[j];
+            if (!local && r.is_default) { for (j = 0; j < l.length; j++) if (l[j].isDefault) local = l[j]; }
+            if (local) {
+              var wasDirty = local.dirty;
+              local.serverId = r.id;
+              if (!wasDirty) { local.name = cleanText(r.name) || local.name; local.color = str(r.color) || local.color; }
+              local.isDefault = !!r.is_default || local.isDefault;
+            } else if (l.length < self.MAX) {
+              l.push({id: r.id, name: cleanText(r.name) || 'Perfil', color: str(r.color) || PROFILE_COLORS[l.length % PROFILE_COLORS.length],
+                isDefault: !!r.is_default, serverId: r.id, dirty: false});
+            }
+          }
+        }
+        self.save(l);
+        return self.pushToServer();
+      }, function (err) {
+        if (err && (err.status === 404 || err.status === 400)) self.serverState = 'missing';
+        else Log.warn('Falha ao buscar perfis Premium', err);
+        return false;
+      });
+    },
+    pushToServer: function () {
+      var self = this, l = this.list(), chain = Promise.resolve(), changed = false;
+      l.forEach(function (p, idx) {
+        if (p.serverId && !p.dirty) return;
+        if (!p.serverId && p.id === 'principal') { p.serverId = uuid(); changed = true; }
+        var body = {id: p.serverId || p.id, name: p.name, color: p.color, is_default: !!p.isDefault, sort_order: idx};
+        chain = chain.then(function () {
+          return Sync.rest('POST', 'viewer_profiles?on_conflict=id', body, 'resolution=merge-duplicates,return=minimal').then(function () {
+            p.serverId = body.id; p.dirty = false; changed = true;
+          }, function (err) { Log.warn('Falha ao salvar perfil na nuvem', err); });
+        });
+      });
+      return chain.then(function () { if (changed) self.save(l); return true; });
+    }
+  };
+
+  // =========================================================================
   // Sync — plano Premium (Supabase Auth + PostgREST) sem SDK, ES5.
   // Plano Local (grátis): tudo fica na TV, nenhuma chamada ao Supabase.
   // Premium: sincroniza somente com assinatura ativa verificada no
@@ -1043,6 +1272,14 @@
   // =========================================================================
   var PROG_COLS = 'source_id,content_type,content_id,series_id,season_number,episode_number,position_seconds,duration_seconds,completed,title,series_title,poster_url,container_ext,client_updated_at';
   var FAV_COLS = 'source_id,content_type,content_id,title,poster_url,container_ext,is_deleted,client_updated_at';
+  // profile_id só entra nas consultas depois que a migração 004 responde;
+  // antes disso o sync do Principal segue como sempre foi.
+  function progCols() { return ViewerProfiles.serverOk() ? 'profile_id,' + PROG_COLS : PROG_COLS; }
+  function favCols() { return ViewerProfiles.serverOk() ? 'profile_id,' + FAV_COLS : FAV_COLS; }
+  function profileFilter() {
+    var sid = ViewerProfiles.serverOk() ? ViewerProfiles.serverId() : null;
+    return sid ? '&profile_id=eq.' + encodeURIComponent(sid) : '';
+  }
 
   var Sync = {
     session: null, pending: {}, deviceKey: null, status: 'off', lastSync: 0, lastError: null,
@@ -1060,7 +1297,13 @@
     // Dados locais isolados por provedor (base em grade); a sessão Premium
     // é global da TV. Trocar de provedor não mistura favoritos/progresso.
     scope: null, epoch: 0, _cancel: null,
-    storageKey: function (kind) { return 'v3.' + (this.scope || 'signed-out') + '.' + kind; },
+    // Principal usa as chaves de sempre (dados existentes sem migração);
+    // os outros perfis ganham sufixo próprio, isolados por perfil.
+    storageKeyFor: function (kind, profileId) {
+      return 'v3.' + (this.scope || 'signed-out') + '.' + kind +
+        (profileId && profileId !== 'principal' ? '.' + profileId : '');
+    },
+    storageKey: function (kind) { return this.storageKeyFor(kind, ViewerProfiles.effectiveId()); },
     current: function (epoch) { return this.epoch === epoch; },
     selectAccount: function (creds, allowLegacyImport) {
       if (this.scope) { Store.flushNow(); LS.set(this.storageKey('pending'), this.pending); }
@@ -1071,8 +1314,9 @@
       this._refreshP = null; this._flushing = false;
       this.lastSync = 0; this.lastError = null;
       this.scope = creds ? encodeURIComponent(JSON.stringify([creds.server, creds.username])) + '.' + syncLocalHash(JSON.stringify([creds.server, creds.username, creds.password])) : null;
-      if (allowLegacyImport && creds) this.importUnboundLegacy(creds);
-      if (creds && !Demo.active) this.adoptLegacyScopes(creds);
+      // Dados legados pertencem ao perfil Principal, nunca a outro perfil.
+      if (allowLegacyImport && creds && ViewerProfiles.effectiveId() === 'principal') this.importUnboundLegacy(creds);
+      if (creds && !Demo.active && ViewerProfiles.effectiveId() === 'principal') this.adoptLegacyScopes(creds);
       var pending = this.scope ? LS.get(this.storageKey('pending'), {}) : {};
       this.pending = pending && typeof pending === 'object' && !isArr(pending) ? pending : {};
       Store.load();
@@ -1207,6 +1451,7 @@
         self.entitlement = (d && typeof d === 'object') ? d : {active: false};
         self._entCheckedAt = Date.now();
         LS.set('aura_premium_entitlement', self.entitlement);
+        ViewerProfiles.onEntitlementChanged();
         self.setStatus(self.isPremium() ? (self.pendingCount() ? 'pending' : 'idle') : 'no-premium');
         Bus.emit('entitlement-changed', self.entitlement);
         return self.entitlement;
@@ -1233,6 +1478,7 @@
       return this.rest('POST', 'rpc/delete_my_account', {}).then(function () {
         self.session = null; self.entitlement = null;
         LS.del('aura_premium_session'); LS.del('aura_premium_entitlement');
+        ViewerProfiles.onEntitlementChanged();
         self.setStatus('off');
         Bus.emit('entitlement-changed', null);
       });
@@ -1246,12 +1492,17 @@
     afterLogin: function () {
       var self = this;
       return this.checkEntitlement().then(function () {
+        ViewerProfiles.onEntitlementChanged();
         if (!self.isPremium()) return null;   // Local: nada sai da TV
-        self.enqueueAll();                    // dados locais sobem ao ativar
-        return self.registerDevice()
-          .then(null, function (e) { Log.warn('Falha ao registrar dispositivo', e); })
-          .then(function () { return self.pullAll(true); })
-          .then(function () { return self.flush(true); });
+        ViewerProfiles.serverState = 'unknown'; // retesta a migração 004 a cada login/abertura
+        // Perfis primeiro: define se a nuvem já separa por perfil (004).
+        return ViewerProfiles.refreshFromServer().then(function () {
+          self.enqueueAll();                  // dados locais sobem ao ativar
+          return self.registerDevice()
+            .then(null, function (e) { Log.warn('Falha ao registrar dispositivo', e); })
+            .then(function () { return self.pullAll(true); })
+            .then(function () { return self.flush(true); });
+        });
       });
     },
     signOut: function () {
@@ -1260,6 +1511,7 @@
       this.entitlement = null;
       LS.del('aura_premium_session');
       LS.del('aura_premium_entitlement');
+      ViewerProfiles.onEntitlementChanged();
       this.setStatus('off');
       if (s) this.authReq('logout', {}, s.access_token).then(null, function (e) { Log.warn('Logout remoto falhou (sessão local já removida)', e); });
     },
@@ -1276,6 +1528,7 @@
         self._refreshP = null;
         if (err.code === 'http' && err.status >= 400 && err.status < 500) {
           self.session = null; self.entitlement = null; LS.del('aura_premium_session'); LS.del('aura_premium_entitlement');
+          ViewerProfiles.onEntitlementChanged();
           self.setStatus('expired', makeErr('expired', 'Sessão de sincronização expirada. Entre novamente em Configurações.'));
         }
         throw err;
@@ -1307,6 +1560,12 @@
       var self = this, epoch = this.epoch;
       if (!this.active() || this._flushing) return Promise.resolve();
       if (!force && !this.canSyncNow()) return Promise.resolve();
+      // Sem a migração 004, dados de outro perfil ficam só nesta TV:
+      // enviar sem profile_id misturaria tudo no perfil Principal da nuvem.
+      if (ViewerProfiles.effectiveId() !== 'principal' && !ViewerProfiles.serverOk()) {
+        if (this.pendingCount()) this.setStatus('pending');
+        return Promise.resolve();
+      }
       var prog = [], fav = [], sent = {}, k;
       for (k in this.pending) {
         if (!this.pending.hasOwnProperty(k)) continue;
@@ -1314,20 +1573,24 @@
         if (kind === 'progress' && prog.length < 200) {
           var r = Store.progress[key];
           if (r && r.source_id) {
-            prog.push({source_id: r.source_id, content_type: r.content_type, content_id: String(r.content_id),
+            var item = {source_id: r.source_id, content_type: r.content_type, content_id: String(r.content_id),
               series_id: r.series_id ? String(r.series_id) : null, season_number: r.season_number || null,
               episode_number: r.episode_number || null, position_seconds: r.position_seconds || 0,
               duration_seconds: r.duration_seconds || null, completed: !!r.completed, title: r.title || null,
               series_title: r.series_title || null, poster_url: r.poster_url || null,
-              container_ext: r.container_ext || null, client_updated_at: r.client_updated_at});
+              container_ext: r.container_ext || null, client_updated_at: r.client_updated_at};
+            if (ViewerProfiles.serverOk() && ViewerProfiles.serverId()) item.profile_id = ViewerProfiles.serverId();
+            prog.push(item);
             sent[k] = r.client_updated_at;
           } else delete this.pending[k];
         } else if (kind === 'favorite' && fav.length < 200) {
           var f = Store.favs[key];
           if (f && f.source_id) {
-            fav.push({source_id: f.source_id, content_type: f.content_type, content_id: String(f.content_id), title: f.title || null,
+            var fitem = {source_id: f.source_id, content_type: f.content_type, content_id: String(f.content_id), title: f.title || null,
               poster_url: f.poster_url || null, container_ext: f.container_ext || null, is_deleted: !!f.is_deleted,
-              client_updated_at: f.client_updated_at});
+              client_updated_at: f.client_updated_at};
+            if (ViewerProfiles.serverOk() && ViewerProfiles.serverId()) fitem.profile_id = ViewerProfiles.serverId();
+            fav.push(fitem);
             sent[k] = f.client_updated_at;
           } else delete this.pending[k];
         }
@@ -1366,6 +1629,9 @@
       var self = this, epoch = this.epoch;
       if (!this.active() || !Xtream.sourceId) return Promise.resolve(false);
       if (!force && !this.canSyncNow()) return Promise.resolve(false);
+      // Sem a migração 004 não dá para separar a nuvem por perfil: não
+      // baixa nada para outro perfil (evita misturar com o Principal).
+      if (ViewerProfiles.effectiveId() !== 'principal' && !ViewerProfiles.serverOk()) return Promise.resolve(false);
       if (Date.now() - this._entCheckedAt > CONFIG.ENTITLEMENT_RECHECK_MS) {
         return this.checkEntitlement().then(function () {
           return self.isPremium() ? self.pullAll(true) : false;
@@ -1375,14 +1641,15 @@
       // Pull incremental: depois da primeira busca completa, só o que mudou
       // (com 24 h de sobreposição para pegar TV que sincronizou atrasada;
       // o merge é idempotente pela regra "mais novo vence").
-      var wmKey = 'last_pull.' + Xtream.sourceId, wm = LS.get(wmKey, null), qProg, qFav;
+      var wmKey = 'last_pull.' + Xtream.sourceId + '.' + ViewerProfiles.effectiveId(), wm = LS.get(wmKey, null), qProg, qFav;
+      var pf = profileFilter();
       if (wm) {
         var since = encodeURIComponent(new Date(toMs(wm) - 24 * 60 * 60 * 1000).toISOString());
-        qProg = 'watch_history?select=' + PROG_COLS + '&source_id=eq.' + sid + '&client_updated_at=gt.' + since + '&order=client_updated_at.asc&limit=1000';
-        qFav = 'favorites?select=' + FAV_COLS + '&source_id=eq.' + sid + '&client_updated_at=gt.' + since + '&order=client_updated_at.asc&limit=1000';
+        qProg = 'watch_history?select=' + progCols() + '&source_id=eq.' + sid + pf + '&client_updated_at=gt.' + since + '&order=client_updated_at.asc&limit=1000';
+        qFav = 'favorites?select=' + favCols() + '&source_id=eq.' + sid + pf + '&client_updated_at=gt.' + since + '&order=client_updated_at.asc&limit=1000';
       } else {
-        qProg = 'watch_history?select=' + PROG_COLS + '&source_id=eq.' + sid + '&order=client_updated_at.desc&limit=400';
-        qFav = 'favorites?select=' + FAV_COLS + '&source_id=eq.' + sid + '&order=client_updated_at.desc&limit=1000';
+        qProg = 'watch_history?select=' + progCols() + '&source_id=eq.' + sid + pf + '&order=client_updated_at.desc&limit=400';
+        qFav = 'favorites?select=' + favCols() + '&source_id=eq.' + sid + pf + '&order=client_updated_at.desc&limit=1000';
       }
       return Promise.all([
         this.rest('GET', qProg),
@@ -1408,13 +1675,14 @@
     pullOne: function (item) {
       var self = this, epoch = this.epoch;
       if (!this.active() || !Xtream.sourceId) return Promise.resolve(false);
-      var sid = encodeURIComponent(Xtream.sourceId), id = encodeURIComponent(item.id);
+      if (ViewerProfiles.effectiveId() !== 'principal' && !ViewerProfiles.serverOk()) return Promise.resolve(false);
+      var sid = encodeURIComponent(Xtream.sourceId), id = encodeURIComponent(item.id), pf = profileFilter();
       var q = item.type === 'series'
-        ? 'watch_history?select=' + PROG_COLS + '&source_id=eq.' + sid + '&content_type=eq.episode&series_id=eq.' + id
-        : 'watch_history?select=' + PROG_COLS + '&source_id=eq.' + sid + '&content_type=eq.movie&content_id=eq.' + id;
+        ? 'watch_history?select=' + progCols() + '&source_id=eq.' + sid + pf + '&content_type=eq.episode&series_id=eq.' + id
+        : 'watch_history?select=' + progCols() + '&source_id=eq.' + sid + pf + '&content_type=eq.movie&content_id=eq.' + id;
       return Promise.all([
         this.rest('GET', q),
-        this.rest('GET', 'favorites?select=' + FAV_COLS + '&source_id=eq.' + sid + '&content_type=eq.' + item.type + '&content_id=eq.' + id)
+        this.rest('GET', 'favorites?select=' + favCols() + '&source_id=eq.' + sid + pf + '&content_type=eq.' + item.type + '&content_id=eq.' + id)
       ]).then(function (res) {
         if (!self.current(epoch)) return false;
         var a = Store.mergeRemote('progress', res[0]), b = Store.mergeRemote('favorite', res[1]);
@@ -1931,6 +2199,7 @@
           n._action = function () {
             var s = n.getAttribute('data-section');
             if (s === 'settings') { Screens.show('settings'); return; }
+            if (s === 'profiles') { Screens.show('profiles', {mode: 'choose'}); return; }
             if (s === 'search') { self.openSearch(); return; }
             if (s !== self.section) self.setSection(s, true);
             else if (self.view === 'rows') { if (self.rowIdx !== 0) { self.rowIdx = 0; self.renderRows(); } self.focusRowCard(); }
@@ -1982,6 +2251,7 @@
     onClose: function () { this.abort(); this.abortRows(); this.grid.setItems([], 'poster'); },
     onResume: function () {
       ExpiryNotice.check();
+      this.updateSyncDot();
       if (Parental.dirty) { Parental.dirty = false; this.globalSearch = false; this.setSection(this.section, true); return; }
       var lf = this.lastFocus, z = this.zoneOf(lf);
       if (this.view === 'rows') {
@@ -2015,7 +2285,18 @@
       if (Screens.top() !== this) return;
       if (!Focus.cur || !isFocusable(Focus.cur)) this.focusMain() || this.focusNav();
     },
-    updateSyncDot: function () { $('sync-dot').className = 'sync-dot s-' + Sync.status; },
+    updateSyncDot: function () {
+      $('sync-dot').className = 'sync-dot s-' + Sync.status;
+      var nav = this.navEl('profiles');
+      if (nav) {
+        var p = ViewerProfiles.current();
+        nav.classList.toggle('hidden', !Sync.isPremium() || Demo.active);
+        var av = $('nav-profile-avatar');
+        if (av) { av.textContent = initials(p.name); av.style.background = p.color; }
+        var lbl = $('nav-profile-lbl');
+        if (lbl) lbl.textContent = p.name;
+      }
+    },
     abort: function () { if (this.cancel) { this.cancel.cancel(); this.cancel = null; } clearTimeout(this.catTimer); },
     modeFor: function (catId) { return (this.section === 'live' || catId === '__fav_live') ? 'wide' : 'poster'; },
     setView: function (v) {
@@ -2452,7 +2733,8 @@
       this.heroKey = key;
       var meta = [];
       if (it.year) meta.push(it.year);
-      if (it.rating > 0) meta.push('★ ' + (Math.round(it.rating * 10) / 10));
+      if (it.genre) meta.push(it.genre);
+      if (ratingText(it.rating)) meta.push(ratingText(it.rating));
       // Sem pôster quadrado no hero: mantém o backdrop anterior (ou o
       // gradiente neutro) até o backdrop largo chegar em loadHeroInfo.
       this.setHero({kicker: r.title, title: it.name, meta: meta.join('   ·   '), plot: '', bg: $('hero-bg')._url || null});
@@ -2466,12 +2748,8 @@
       this.heroCancel = new Cancel();
       Catalog.info(it.type, it.id, this.heroCancel).then(function (d) {
         if (self.heroKey !== key) return;
-        var inf = it.type === 'movie' ? parseMovie(d, it) : parseSeries(d, it), meta = [];
-        if (inf.year) meta.push(inf.year);
-        if (inf.genre) meta.push(inf.genre);
-        if (it.type === 'movie' && inf.duration) meta.push(inf.duration);
-        if (it.type === 'series' && inf.seasons.length) meta.push(inf.seasons.length + (inf.seasons.length > 1 ? ' temporadas' : ' temporada'));
-        if (inf.rating > 0) meta.push('★ ' + (Math.round(inf.rating * 10) / 10));
+        var inf = it.type === 'movie' ? parseMovie(d, it) : parseSeries(d, it);
+        var meta = detailMeta(inf, it.type);
         self.setHero({kicker: kicker, title: inf.title, meta: meta.join('   ·   '), plot: inf.plot,
           bg: inf.backdrop || null});
       }, function (err) { if (err.code !== 'aborted') Log.warn('Destaque: falha ao buscar detalhes', err); });
@@ -2938,14 +3216,32 @@
     var i = (d && d.info) || {}, m = (d && d.movie_data) || {};
     var secs = num(i.duration_secs);
     return {
-      title: str(i.name || i.title || m.name) || it.name, plot: str(i.plot || i.description),
-      cast: str(i.cast || i.actors), director: str(i.director), genre: str(i.genre),
+      title: cleanText(i.name || i.title || m.name) || it.name, plot: cleanText(i.plot || i.description),
+      cast: peopleText(i.cast || i.actors), director: peopleText(i.director, 3), genre: cleanText(i.genre) || it.genre || '',
       year: str(i.releasedate || i.release_date || i.year).slice(0, 4) || it.year || '',
-      duration: str(i.duration) || (secs ? Math.round(secs / 60) + ' min' : ''), durationSecs: secs,
-      rating: num(i.rating) || it.rating || 0,
+      duration: fmtDurationText(i.duration, secs), durationSecs: secs,
+      rating: num(i.rating) || (num(i.rating_5based) ? num(i.rating_5based) * 2 : 0) || it.rating || 0,
+      age: ageRatingText(i.age || i.mpaa_rating || i.rating_mpaa || i.classification),
+      country: cleanText(i.country),
       poster: str(i.movie_image || i.cover_big) || it.img, backdrop: firstOf(i.backdrop_path),
       ext: str(m.container_extension) || it.ext || 'mp4'
     };
+  }
+  // Linha de metadados dos detalhes/hero: só entra o que o serviço mandou.
+  function detailMeta(inf, type) {
+    var meta = [];
+    if (inf.year) meta.push(inf.year);
+    if (inf.age) meta.push(inf.age);
+    if (inf.genre) meta.push(inf.genre);
+    if (type === 'movie' && inf.duration) meta.push(inf.duration);
+    if (type === 'series' && inf.seasons && inf.seasons.length) {
+      meta.push(inf.seasons.length + (inf.seasons.length > 1 ? ' temporadas' : ' temporada'));
+      if (inf.episodeRunTime) meta.push('~' + inf.episodeRunTime + ' por episódio');
+    }
+    if (inf.country) meta.push(inf.country);
+    var r = ratingText(inf.rating);
+    if (r) meta.push(r);
+    return meta;
   }
   function parseSeries(d, it) {
     var i = (d && d.info) || {}, eps = (d && d.episodes) || {}, bySeason = {}, seasons = [], flat = [];
@@ -2954,8 +3250,8 @@
       var s = parseInt(e.season !== undefined ? e.season : sKey, 10);
       if (!isFinite(s)) s = 0;
       var inf = e.info || {};
-      var ep = {id: str(e.id), num: parseInt(e.episode_num, 10) || 0, title: str(e.title), season: s,
-        plot: str(inf.plot), dur: num(inf.duration_secs), durText: str(inf.duration), ext: str(e.container_extension) || 'mp4'};
+      var ep = {id: str(e.id), num: parseInt(e.episode_num, 10) || 0, title: cleanText(e.title), season: s,
+        plot: cleanText(inf.plot), dur: num(inf.duration_secs), durText: fmtDurationText(inf.duration, inf.duration_secs), ext: str(e.container_extension) || 'mp4'};
       if (!bySeason[s]) { bySeason[s] = []; seasons.push(s); }
       bySeason[s].push(ep);
     }
@@ -2968,9 +3264,15 @@
       flat = flat.concat(bySeason[seasons[k]]);
     }
     return {
-      title: str(i.name) || it.name, plot: str(i.plot || i.description), cast: str(i.cast), director: str(i.director),
-      genre: str(i.genre), year: str(i.releaseDate || i.release_date).slice(0, 4) || it.year || '',
-      rating: num(i.rating) || it.rating || 0, poster: str(i.cover) || it.img, backdrop: firstOf(i.backdrop_path),
+      title: cleanText(i.name) || it.name, plot: cleanText(i.plot || i.description),
+      cast: peopleText(i.cast || i.actors), director: peopleText(i.director, 3),
+      genre: cleanText(i.genre) || it.genre || '',
+      year: str(i.releaseDate || i.release_date || i.year).slice(0, 4) || it.year || '',
+      rating: num(i.rating) || (num(i.rating_5based) ? num(i.rating_5based) * 2 : 0) || it.rating || 0,
+      age: ageRatingText(i.age || i.mpaa_rating || i.rating_mpaa || i.classification),
+      country: cleanText(i.country),
+      episodeRunTime: fmtDurationText(i.episode_run_time, 0),
+      poster: str(i.cover) || it.img, backdrop: firstOf(i.backdrop_path),
       seasons: seasons, episodes: bySeason, flat: flat
     };
   }
@@ -3056,14 +3358,8 @@
       var wrap = el('div', 'd-wrap'), pw = el('div', 'd-poster'), info = el('div', 'd-info');
       if (i.poster) { var img = document.createElement('img'); img.onerror = function () { this.style.display = 'none'; }; img.src = i.poster; pw.appendChild(img); }
       info.appendChild(el('h1', 'd-title', i.title));
-      var meta = [];
-      if (i.year) meta.push(i.year);
-      if (i.genre) meta.push(i.genre);
-      if (it.type === 'movie' && i.duration) meta.push(i.duration);
-      if (it.type === 'series' && i.seasons.length) meta.push(i.seasons.length + (i.seasons.length > 1 ? ' temporadas' : ' temporada'));
-      var m = el('div', 'd-meta', meta.join('   ·   '));
-      if (i.rating > 0) m.appendChild(el('span', 'd-rating', '★ ' + (Math.round(i.rating * 10) / 10)));
-      info.appendChild(m);
+      var meta = detailMeta(i, it.type);
+      if (meta.length) info.appendChild(el('div', 'd-meta', meta.join('   ·   ')));
       var acts = el('div', 'd-actions'); acts.id = 'd-actions';
       info.appendChild(acts);
       if (i.plot) info.appendChild(el('p', 'd-plot', i.plot));
@@ -3301,6 +3597,88 @@
     if (l && ln && l.toLowerCase() !== ln.toLowerCase()) return l + ' (' + ln + ')';
     return l || ln || (lang ? lang.toUpperCase() : 'Faixa ' + (i + 1));
   }
+  // pt/por/pt-BR são o mesmo idioma para casar faixa com a preferência.
+  var LANG_NORM = {pt: 'por', 'pt-br': 'por', en: 'eng', es: 'spa', ja: 'jpn', ko: 'kor',
+    fr: 'fra', fre: 'fra', de: 'deu', ger: 'deu', it: 'ita', zh: 'zho', chi: 'zho'};
+  function normLang(v) {
+    var l = str(v).toLowerCase();
+    return LANG_NORM[l] || l;
+  }
+  function matchTrack(tracks, want) {
+    if (!want) return -1;
+    var i;
+    if (want.lang) {
+      for (i = 0; i < tracks.length; i++) if (normLang(tracks[i].language) === normLang(want.lang)) return i;
+    }
+    if (want.label) {
+      for (i = 0; i < tracks.length; i++) if (str(tracks[i].label).toLowerCase() === str(want.label).toLowerCase()) return i;
+    }
+    return -1;
+  }
+
+  // =========================================================================
+  // SubPrefs — legendas por perfil nesta TV + faixa lembrada por título.
+  // Se o stream não trouxer legenda/áudio alternativos, nada quebra: os
+  // botões simplesmente não aparecem, como já era.
+  // =========================================================================
+  var SubPrefs = {
+    LANG_CHOICES: [['por', 'Português'], ['eng', 'Inglês'], ['spa', 'Espanhol'], ['', 'Primeira disponível']],
+    SIZE_CHOICES: [['pequena', 'Pequena'], ['normal', 'Normal'], ['grande', 'Grande']],
+    key: function () { return 'subtitle_prefs.' + ViewerProfiles.effectiveId(); },
+    get: function () {
+      var p = LS.get(this.key(), null) || LS.get('subtitle_prefs', null) || {};
+      return {
+        enabled: p.enabled !== false,
+        lang: p.lang === undefined ? 'por' : str(p.lang),
+        size: ['pequena', 'normal', 'grande'].indexOf(p.size) >= 0 ? p.size : 'normal',
+        bg: p.bg !== false
+      };
+    },
+    set: function (patch) {
+      var p = this.get();
+      for (var k in patch) if (patch.hasOwnProperty(k)) p[k] = patch[k];
+      LS.set(this.key(), p);
+      return p;
+    },
+    langLabel: function () {
+      var lang = this.get().lang;
+      for (var i = 0; i < this.LANG_CHOICES.length; i++) if (this.LANG_CHOICES[i][0] === lang) return this.LANG_CHOICES[i][1];
+      return LANGS[lang] || lang;
+    },
+    cycleLang: function () {
+      var lang = this.get().lang, i = 0;
+      for (var j = 0; j < this.LANG_CHOICES.length; j++) if (this.LANG_CHOICES[j][0] === lang) i = j;
+      return this.set({lang: this.LANG_CHOICES[(i + 1) % this.LANG_CHOICES.length][0]});
+    },
+    cycleSize: function () {
+      var size = this.get().size, i = 1;
+      for (var j = 0; j < this.SIZE_CHOICES.length; j++) if (this.SIZE_CHOICES[j][0] === size) i = j;
+      return this.set({size: this.SIZE_CHOICES[(i + 1) % this.SIZE_CHOICES.length][0]});
+    },
+    sizeLabel: function () {
+      var size = this.get().size;
+      for (var i = 0; i < this.SIZE_CHOICES.length; i++) if (this.SIZE_CHOICES[i][0] === size) return this.SIZE_CHOICES[i][1];
+      return 'Normal';
+    },
+    // Faixa escolhida manualmente, lembrada por título (série = a série toda).
+    titleKey: function (ctx) {
+      if (!ctx) return '';
+      var id = ctx.type === 'episode' ? (ctx.seriesId || ctx.id) : ctx.id;
+      return Xtream.sourceId + '|' + ctx.type + '|' + id;
+    },
+    remembered: function (ctx) {
+      var map = LS.get('track_prefs', {}) || {};
+      return map[this.titleKey(ctx)] || null;
+    },
+    remember: function (ctx, patch) {
+      var map = LS.get('track_prefs', {}) || {}, k = this.titleKey(ctx);
+      if (!k) return;
+      map[k] = extend(map[k] || {}, patch);
+      var keys = Object.keys(map);
+      if (keys.length > 200) delete map[keys[0]];
+      LS.set('track_prefs', map);
+    }
+  };
 
   var Player = {
     el: null, v: null, ctx: null, state: 'idle', url: null, osdVisible: false,
@@ -3334,8 +3712,8 @@
       on('durationchange', function () { this.updateBar(); });
       on('ended', this.onEnded);
       on('error', this.onError);
-      if (v.textTracks && v.textTracks.addEventListener) v.textTracks.addEventListener('addtrack', function () { if (self.ctx) self.updateTrackButtons(); });
-      if (v.audioTracks && v.audioTracks.addEventListener) v.audioTracks.addEventListener('addtrack', function () { if (self.ctx) self.updateTrackButtons(); });
+      if (v.textTracks && v.textTracks.addEventListener) v.textTracks.addEventListener('addtrack', function () { if (self.ctx) { self.updateTrackButtons(); self.applyTrackPrefs(); } });
+      if (v.audioTracks && v.audioTracks.addEventListener) v.audioTracks.addEventListener('addtrack', function () { if (self.ctx) { self.updateTrackButtons(); self.applyTrackPrefs(); } });
 
       $('p-play')._action = function () { self.togglePlay(); };
       $('p-rw')._action = function () { self.queueSeek(-CONFIG.SEEK_STEP); };
@@ -3437,6 +3815,7 @@
       if (this.state === 'loading') this.setState('ready');
       this.updateBar();
       this.updateTrackButtons();
+      this.applyTrackPrefs();
     },
     onCanPlay: function () {
       var v = this.v;
@@ -3444,6 +3823,7 @@
       this.resumeAt = 0;
       if (v.paused && (this.state === 'ready' || this.state === 'loading' || this.state === 'recovering')) this.tryPlay();
       this.updateTrackButtons();
+      this.applyTrackPrefs();
     },
     onTime: function () {
       var v = this.v, t = v.currentTime;
@@ -3714,13 +4094,44 @@
       $('p-audio').classList.toggle('hidden', !(a && a.length > 1));
       $('p-subs').classList.toggle('hidden', !this.subTracks().length);
     },
+    applySubtitleStyle: function () {
+      var p = SubPrefs.get(), v = this.v;
+      if (!v || !v.classList) return;
+      v.classList.remove('sub-size-pequena'); v.classList.remove('sub-size-normal'); v.classList.remove('sub-size-grande');
+      v.classList.add('sub-size-' + p.size);
+      v.classList.toggle('sub-bg', p.bg);
+      v.classList.toggle('sub-nobg', !p.bg);
+    },
+    // Aplica preferências de legenda e a faixa lembrada deste título.
+    // Sem faixas no stream, não faz nada.
+    applyTrackPrefs: function () {
+      if (!this.ctx) return;
+      this.applySubtitleStyle();
+      var prefs = SubPrefs.get(), mem = SubPrefs.remembered(this.ctx), i, idx;
+      var a = this.v.audioTracks;
+      if (a && a.length > 1 && mem && mem.audio) {
+        idx = matchTrack(a, mem.audio);
+        if (idx >= 0) for (i = 0; i < a.length; i++) a[i].enabled = (i === idx);
+      }
+      var tr = this.subTracks();
+      if (!tr.length) return;
+      if (mem && mem.sub === 'off') {
+        for (i = 0; i < tr.length; i++) tr[i].mode = 'disabled';
+        return;
+      }
+      idx = mem && mem.sub ? matchTrack(tr, mem.sub) : -1;
+      if (idx < 0 && prefs.enabled) idx = prefs.lang ? matchTrack(tr, {lang: prefs.lang}) : 0;
+      if (idx < 0 && prefs.enabled && prefs.lang) idx = 0;   // idioma preferido ausente: primeira faixa
+      for (i = 0; i < tr.length; i++) tr[i].mode = (i === idx) ? 'showing' : 'disabled';
+    },
     audioMenu: function () {
-      var a = this.v.audioTracks, btns = [];
+      var self = this, a = this.v.audioTracks, btns = [];
       if (!a || !a.length) return;
       for (var i = 0; i < a.length; i++) {
         (function (i) {
           btns.push({label: trackLabel(a[i], i), selected: !!a[i].enabled, action: function () {
             for (var j = 0; j < a.length; j++) a[j].enabled = (j === i);
+            SubPrefs.remember(self.ctx, {audio: {lang: str(a[i].language), label: str(a[i].label)}});
             Toast.show('Áudio: ' + trackLabel(a[i], i));
           }});
         })(i);
@@ -3729,13 +4140,17 @@
       Modal.show({title: 'Áudio', vertical: true, buttons: btns});
     },
     subsMenu: function () {
-      var tr = this.subTracks(), btns = [], any = false, i;
+      var self = this, tr = this.subTracks(), btns = [], any = false, i;
       for (i = 0; i < tr.length; i++) if (tr[i].mode === 'showing') any = true;
-      btns.push({label: 'Desativadas', selected: !any, action: function () { for (var j = 0; j < tr.length; j++) tr[j].mode = 'disabled'; }});
+      btns.push({label: 'Desativadas', selected: !any, action: function () {
+        for (var j = 0; j < tr.length; j++) tr[j].mode = 'disabled';
+        SubPrefs.remember(self.ctx, {sub: 'off'});
+      }});
       for (i = 0; i < tr.length; i++) {
         (function (i) {
           btns.push({label: trackLabel(tr[i], i), selected: tr[i].mode === 'showing', action: function () {
             for (var j = 0; j < tr.length; j++) tr[j].mode = (j === i) ? 'showing' : 'disabled';
+            SubPrefs.remember(self.ctx, {sub: {lang: str(tr[i].language), label: str(tr[i].label)}});
           }});
         })(i);
       }
@@ -3819,6 +4234,165 @@
       if (code === KEY.UP && Focus.cur && $('p-osd').contains(Focus.cur) && c.type !== 'live') { Focus.set($('p-bar')); return true; }
       if (code === KEY.DOWN || (code === KEY.UP && c.type === 'live')) return true;
       return false;   // esquerda/direita/OK nos botões: navegação espacial padrão
+    }
+  };
+
+  // =========================================================================
+  // PERFIS — tela "Quem está assistindo?" e gerenciamento (Premium)
+  // =========================================================================
+  var ProfileScreen = {
+    el: null, mode: 'choose', fromBoot: false, editingId: null, editColor: null,
+    init: function () {
+      var self = this;
+      this.el = $('screen-profiles');
+      Bus.on('entitlement-changed', function () {
+        if (Screens.top() === self && !Sync.isPremium()) Screens.replace('home');
+      });
+    },
+    onShow: function (p) {
+      this.mode = (p && p.mode) || 'choose';
+      this.fromBoot = !!(p && p.fromBoot);
+      this.render();
+      if (Sync.active()) {
+        var self = this;
+        ViewerProfiles.refreshFromServer().then(function () {
+          if (Screens.top() === self && self.mode === 'choose') self.render(true);
+        });
+      }
+    },
+    onResume: function () { this.render(true); },
+    onKey: function (code) {
+      if (isBack(code) && this.mode !== 'choose') { this.mode = 'choose'; this.render(); return true; }
+      return false;
+    },
+    tile: function (parent, p, action) {
+      var t = el('div', 'profile-tile focusable' + (ViewerProfiles.effectiveId() === p.id ? ' current' : ''));
+      t.setAttribute('data-fid', 'profile-' + p.id);
+      t.setAttribute('role', 'button');
+      t.setAttribute('aria-label', 'Perfil ' + p.name);
+      var av = el('div', 'profile-avatar', initials(p.name));
+      av.style.background = p.color;
+      t.appendChild(av);
+      t.appendChild(el('div', 'profile-name', p.name));
+      t._action = action;
+      parent.appendChild(t);
+      return t;
+    },
+    render: function (keepFocus) {
+      var self = this, c = $('profiles-content');
+      var fid = keepFocus && Focus.cur && Focus.cur.getAttribute ? Focus.cur.getAttribute('data-fid') : null;
+      c.innerHTML = '';
+      if (this.mode === 'edit') { this.renderEdit(c); return; }
+      var manage = this.mode === 'manage';
+      c.appendChild(el('h1', 'profiles-title', manage ? 'Gerenciar perfis' : 'Quem está assistindo?'));
+      c.appendChild(el('p', 'profiles-sub', manage
+        ? 'Até 3 perfis por conta Premium. Cada um tem favoritos e Continuar assistindo próprios.'
+        : 'Cada perfil tem favoritos e Continuar assistindo próprios.'));
+      var row = el('div', 'profiles-row');
+      var list = ViewerProfiles.list();
+      list.forEach(function (p) {
+        self.tile(row, p, function () {
+          if (manage) { self.editingId = p.id; self.editColor = p.color; self.mode = 'edit'; self.render(); return; }
+          if (!Sync.isPremium()) { Screens.replace('home'); return; }
+          ViewerProfiles.switchTo(p.id);
+          Toast.show('Perfil: ' + p.name);
+          if (self.fromBoot || Screens.stack.length < 2) Screens.replace('home');
+          else Screens.back();
+        });
+      });
+      if (list.length < ViewerProfiles.MAX) {
+        var add = el('div', 'profile-tile focusable');
+        add.setAttribute('data-fid', 'profile-add');
+        add.setAttribute('role', 'button');
+        add.setAttribute('aria-label', 'Adicionar perfil');
+        add.appendChild(el('div', 'profile-avatar add', '+'));
+        add.appendChild(el('div', 'profile-name', 'Adicionar'));
+        add._action = function () { self.editingId = null; self.editColor = PROFILE_COLORS[list.length % PROFILE_COLORS.length]; self.mode = 'edit'; self.render(); };
+        row.appendChild(add);
+      }
+      c.appendChild(row);
+      var msg = ViewerProfiles.serverMessage();
+      if (msg) c.appendChild(el('p', 'profiles-sub warn', msg));
+      var btns = el('div', 's-btns profiles-btns');
+      var b = el('div', 'btn focusable', manage ? 'Pronto' : 'Gerenciar perfis');
+      b.setAttribute('data-fid', 'profiles-manage');
+      b._action = function () { self.mode = manage ? 'choose' : 'manage'; self.render(); };
+      btns.appendChild(b);
+      c.appendChild(btns);
+      var e = fid ? this.el.querySelector('[data-fid="' + fid + '"]') : null;
+      if (e && isFocusable(e)) Focus.set(e);
+      else {
+        var cur = this.el.querySelector('[data-fid="profile-' + ViewerProfiles.effectiveId() + '"]');
+        Focus.set(cur) || Focus.first(this.el);
+      }
+    },
+    renderEdit: function (c) {
+      var self = this, p = this.editingId ? ViewerProfiles.byId(this.editingId) : null;
+      c.appendChild(el('h1', 'profiles-title', p ? 'Editar perfil' : 'Novo perfil'));
+      var form = el('div', 'profiles-form');
+      var name = el('input', 's-input focusable');
+      name.id = 'profile-name-input';
+      name.type = 'text';
+      name.placeholder = 'Nome do perfil';
+      name.setAttribute('data-fid', 'profile-name');
+      name.setAttribute('aria-label', 'Nome do perfil');
+      name.setAttribute('autocapitalize', 'off');
+      name.setAttribute('autocomplete', 'off');
+      if (p) name.value = p.name;
+      form.appendChild(name);
+      var colors = el('div', 'profile-colors');
+      PROFILE_COLORS.forEach(function (color, i) {
+        var sw = el('div', 'profile-swatch focusable' + (self.editColor === color ? ' selected' : ''));
+        sw.style.background = color;
+        sw.setAttribute('data-fid', 'profile-color-' + i);
+        sw.setAttribute('role', 'button');
+        sw.setAttribute('aria-label', 'Cor ' + (i + 1));
+        sw._action = function () { self.editColor = color; self.renderEditKeep(name.value); };
+        colors.appendChild(sw);
+      });
+      form.appendChild(colors);
+      var btns = el('div', 's-btns');
+      var save = el('div', 'btn btn-primary focusable', 'Salvar');
+      save.setAttribute('data-fid', 'profile-save');
+      save._action = function () {
+        var nm = cleanText(name.value).slice(0, 30);
+        if (!nm) { Toast.show('Dê um nome ao perfil.'); Focus.set(name); return; }
+        if (p) { ViewerProfiles.update(p.id, nm, self.editColor); Toast.show('Perfil atualizado'); }
+        else {
+          var created = ViewerProfiles.create(nm, self.editColor);
+          if (!created) { Toast.show('Limite de 3 perfis por conta Premium.'); return; }
+          Toast.show('Perfil criado: ' + created.name);
+        }
+        self.mode = 'manage'; self.render();
+      };
+      btns.appendChild(save);
+      var cancel = el('div', 'btn focusable', 'Cancelar');
+      cancel.setAttribute('data-fid', 'profile-cancel');
+      cancel._action = function () { self.mode = 'manage'; self.render(); };
+      btns.appendChild(cancel);
+      if (p && !p.isDefault) {
+        var del = el('div', 'btn focusable', 'Excluir perfil');
+        del.setAttribute('data-fid', 'profile-delete');
+        del._action = function () {
+          Modal.show({title: 'Excluir o perfil ' + p.name + '?',
+            text: 'Isso apaga favoritos, progresso e episódios assistidos deste perfil nesta TV e na nuvem. Os outros perfis não são afetados.',
+            buttons: [{label: 'Excluir perfil', primary: true, action: function () {
+              ViewerProfiles.remove(p.id);
+              Toast.show('Perfil excluído');
+              self.mode = 'manage'; self.render();
+            }}, {label: 'Cancelar'}]});
+        };
+        btns.appendChild(del);
+      }
+      form.appendChild(btns);
+      c.appendChild(form);
+      name._onDone = function () { Focus.set(save); };
+      Focus.set(name);
+    },
+    renderEditKeep: function (value) {
+      this.render();
+      var name = $('profile-name-input');
+      if (name) name.value = value;
     }
   };
 
@@ -4061,6 +4635,27 @@
       var sm = el('p', 's-msg'); sm.id = 's-msg'; s.appendChild(sm);
       c.appendChild(s);
 
+      // --- Perfis de exibição (Premium)
+      var pf = el('div', 's-card'); pf.appendChild(el('h2', '', 'Perfis'));
+      if (Sync.isPremium()) {
+        var cur = ViewerProfiles.current();
+        this.row(pf, 'Perfil atual', cur.name);
+        pf.appendChild(el('p', 's-text',
+          'Até 3 perfis por conta Premium, cada um com favoritos, Continuar assistindo e episódios assistidos próprios. ' +
+          'Os dados que já existiam são o perfil Principal.'));
+        var pmsg = ViewerProfiles.serverMessage();
+        if (pmsg) pf.appendChild(el('p', 's-text warn', pmsg));
+        var pfb = el('div', 's-btns');
+        this.btn(pfb, 's-profiles-switch', 'Trocar de perfil', true, function () { Screens.show('profiles', {mode: 'choose'}); });
+        this.btn(pfb, 's-profiles-manage', 'Gerenciar perfis', false, function () { Screens.show('profiles', {mode: 'manage'}); });
+        pf.appendChild(pfb);
+      } else {
+        pf.appendChild(el('p', 's-text',
+          'Com o Premium ativo, até 3 pessoas usam a mesma conta, cada uma com favoritos e Continuar assistindo próprios. ' +
+          'No plano Local é um perfil só, nesta TV.'));
+      }
+      c.appendChild(pf);
+
       // --- Provedores salvos
       var a = el('div', 's-card'); a.appendChild(el('h2', '', 'Meu serviço'));
       var cr = Xtream.creds, ui = Xtream.userInfo || {};
@@ -4152,6 +4747,36 @@
       });
       st.appendChild(stb);
       c.appendChild(st);
+
+      // --- Legendas
+      var lg = el('div', 's-card'); lg.appendChild(el('h2', '', 'Legendas'));
+      var sp = SubPrefs.get();
+      lg.appendChild(el('p', 's-text',
+        'Valem para o perfil atual nesta TV, quando o conteúdo traz faixas de legenda. ' +
+        'A faixa de áudio e legenda escolhida no player fica lembrada por título.'));
+      var lgb = el('div', 's-btns');
+      this.btn(lgb, 's-sub-enabled', 'Legenda ao reproduzir: ' + (sp.enabled ? 'ligada' : 'desligada'), false, function () {
+        SubPrefs.set({enabled: !SubPrefs.get().enabled});
+        Player.applyTrackPrefs();
+        self.render(true);
+      });
+      this.btn(lgb, 's-sub-lang', 'Idioma preferido: ' + SubPrefs.langLabel(), false, function () {
+        SubPrefs.cycleLang();
+        Player.applyTrackPrefs();
+        self.render(true);
+      });
+      this.btn(lgb, 's-sub-size', 'Tamanho da legenda: ' + SubPrefs.sizeLabel(), false, function () {
+        SubPrefs.cycleSize();
+        Player.applySubtitleStyle();
+        self.render(true);
+      });
+      this.btn(lgb, 's-sub-bg', 'Fundo da legenda: ' + (sp.bg ? 'com fundo' : 'sem fundo'), false, function () {
+        SubPrefs.set({bg: !SubPrefs.get().bg});
+        Player.applySubtitleStyle();
+        self.render(true);
+      });
+      lg.appendChild(lgb);
+      c.appendChild(lg);
 
       // --- Abertura
       var op = el('div', 's-card'); op.appendChild(el('h2', '', 'Abertura'));
@@ -4288,7 +4913,7 @@
         ['Player neutro', 'O Aura Player é apenas um reprodutor de mídia. Ele não fornece conteúdo, canais, filmes, séries, listas nem assinaturas. Você conecta a fonte do seu próprio provedor licenciado e é responsável por ter direitos sobre o conteúdo que acessa.'],
         ['Plano Local (grátis)', 'Sem Premium ativo, nenhum dado é enviado para a nuvem. Ficam somente nesta TV: serviços salvos (URL, usuário e senha fornecidos por quem vende o serviço), progresso de reprodução, favoritos, PIN parental e caches do catálogo.'],
         ['Credenciais do meu serviço', 'A URL, usuário e senha do seu serviço ficam guardados no armazenamento local da TV e são enviados somente ao servidor que você informou, para autenticar e reproduzir. Se esse servidor usa HTTP sem criptografia, as credenciais trafegam sem proteção na rede; o app avisa quando isso acontece.'],
-        ['Plano Premium (pago)', 'Com o Premium ativo, sincronizamos na sua Conta Aura Premium: e-mail da conta, progresso de reprodução, favoritos e um identificador aleatório desta TV. Não enviamos a senha do seu serviço. A sincronização só acontece com assinatura ativa verificada no servidor.'],
+        ['Plano Premium (pago)', 'Com o Premium ativo, sincronizamos na sua Conta Aura Premium: e-mail da conta, progresso de reprodução e favoritos separados por perfil de exibição (nome e cor do perfil, até 3 por conta) e um identificador aleatório desta TV. Não enviamos a senha do seu serviço. A sincronização só acontece com assinatura ativa verificada no servidor.'],
         ['Exclusão', 'Você pode excluir sua Conta Aura Premium em Configurações, o que apaga a conta e os dados sincronizados na nuvem. Para apagar os dados locais, exclua os serviços salvos ou desinstale o app.'],
         ['Contato', 'Dúvidas sobre privacidade: ' + (Support.email() || 'use o contato de suporte indicado na loja do aplicativo') + '. Política pública: aura-player-alpha.vercel.app/privacidade.html']
       ];
@@ -4422,9 +5047,10 @@
     }
     Sync.init();
 
-    Login.init(); Home.init(); Detail.init(); Player.init(); Settings.init(); Privacy.init();
+    Login.init(); Home.init(); Detail.init(); Player.init(); Settings.init(); Privacy.init(); ProfileScreen.init();
     Screens.reg('login', Login); Screens.reg('home', Home); Screens.reg('detail', Detail);
     Screens.reg('player', Player); Screens.reg('settings', Settings); Screens.reg('privacy', Privacy);
+    Screens.reg('profiles', ProfileScreen);
 
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('mouseover', onMouseOver, false);
@@ -4452,7 +5078,9 @@
     setTimeout(function () { document.body.classList.remove('startup-motion'); }, 800);
 
     if (Xtream.creds) {
-      Screens.replace('home');
+      // Premium ativo: "Quem está assistindo?" ao abrir. Local: direto ao Início.
+      if (Sync.isPremium()) Screens.replace('profiles', {mode: 'choose', fromBoot: true});
+      else Screens.replace('home');
       validateSession();   // uma validação por abertura, sem bloquear a interface
     } else {
       Screens.replace('login');

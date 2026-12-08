@@ -18,7 +18,7 @@ function harness() {
   }};
   const context=vm.createContext({window:{localStorage,atob:(x)=>Buffer.from(x,'base64').toString('binary')},document,console,Promise,Date,Math,JSON,
     setTimeout:fn=>{timeouts.set(++timerId,fn);return timerId;},clearTimeout:id=>timeouts.delete(id),setInterval:fn=>{intervals.set(++timerId,fn);return timerId;},clearInterval:id=>intervals.delete(id),XMLHttpRequest:XHR});
-  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64};})();'),context);
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64, ViewerProfiles:ViewerProfiles, SubPrefs:SubPrefs, parseMovie:parseMovie, parseSeries:parseSeries, detailMeta:detailMeta, fmtDurationText:fmtDurationText, ageRatingText:ageRatingText};})();'),context);
   const api=context.window.testing;
   // Testes do motor de sync usam config falsa; o app publicado roda Local (config vazia).
   api.CONFIG.SUPABASE_URL='https://project.example'; api.CONFIG.SUPABASE_ANON_KEY='public-test-key';
@@ -364,4 +364,115 @@ test('abertura com logo visível e som de três tons',()=>{
   assert.match(source,/notes = \[523\.25, 783\.99, 1046\.5\]/);
   assert.match(source,/1400/);
   assert.match(source,/boot.*classList\.add\('hidden'\)/);
+});
+
+test('detalhes ricos: só o que o serviço manda, formatado e sem inventar',()=>{
+  const h=harness();
+  const inf=h.parseMovie({info:{name:'Filme',plot:'<p>Sinopse &amp; teste</p>',genre:'Drama',releasedate:'2024-05-01',
+    duration:'01:47:00',rating_5based:4.2,age:'16',country:'Brasil',cast:'A, B, C, D, E, F, G',director:'Diretora'},
+    movie_data:{container_extension:'mkv'}},{name:'Filme',img:'',rating:0});
+  assert.equal(inf.plot,'Sinopse & teste');
+  assert.equal(inf.duration,'1h 47min');
+  assert.equal(inf.age,'16 anos');
+  assert.equal(Math.round(inf.rating*10)/10,8.4);
+  assert.equal(inf.cast,'A, B, C, D, E, F');
+  assert.deepEqual([...h.detailMeta(inf,'movie')],['2024','16 anos','Drama','1h 47min','Brasil','★ 8,4']);
+  const vazio=h.parseMovie({info:{},movie_data:{}},{name:'Sem dados',img:'',rating:0});
+  assert.equal(vazio.plot,'');assert.equal(vazio.age,'');assert.equal(vazio.duration,'');
+  assert.deepEqual([...h.detailMeta(vazio,'movie')],[]);
+  const serie=h.parseSeries({info:{name:'Série',genre:'Crime',releaseDate:'2023',episode_run_time:'45',rating:9},
+    episodes:{'1':[{id:'e1',episode_num:1,season:1,title:'Piloto',info:{duration_secs:2700}}]}},{name:'Série',img:'',rating:0});
+  assert.deepEqual([...h.detailMeta(serie,'series')],['2023','Crime','1 temporada','~45min por episódio','★ 9,0']);
+  assert.equal(h.fmtDurationText('107',0),'1h 47min');
+  assert.equal(h.ageRatingText('L'),'Livre');
+  assert.equal(h.ageRatingText(''),'');
+});
+test('perfis Premium: até 3, dados existentes no Principal e isolamento total',async()=>{
+  const h=harness();account(h);session(h);
+  favorite(h); // dado existente = Principal
+  h.Store.setProgress({content_type:'movie',content_id:'m1',position_seconds:100,duration_seconds:1000,title:'Filme'});
+  h.Store.flushNow();
+  const p2=h.ViewerProfiles.create('Esposa','#ff6b9d');
+  const p3=h.ViewerProfiles.create('Filho','#f5c518');
+  assert.ok(p2&&p3);
+  assert.equal(h.ViewerProfiles.create('Quarto'),null); // limite de 3
+  assert.equal(h.ViewerProfiles.list().length,3);
+  h.ViewerProfiles.switchTo(p2.id);
+  assert.equal(h.Store.isFav('movie','movie1'),false);
+  assert.equal(h.Store.continueItems('movie').length,0);
+  h.Store.toggleFav({type:'movie',id:'dela',name:'Dela'});
+  h.Store.setEpisodeWatched({id:'e1',season:1,num:1,dur:1000},{id:'s1',title:'Série'},true,false);
+  h.Store.noteSeriesEpisodes('s1',[{id:'e1',season:1,num:1}],false);
+  h.Store.noteSeriesEpisodes('s1',[{id:'e1',season:1,num:1},{id:'e2',season:1,num:2}],false);
+  assert.equal(h.Store.hasNewEpisode('s1'),true);
+  h.Store.flushNow();
+  h.ViewerProfiles.switchTo('principal');
+  assert.equal(h.Store.isFav('movie','movie1'),true);
+  assert.equal(h.Store.isFav('movie','dela'),false);
+  assert.equal(h.Store.continueItems('movie').length,1);
+  assert.equal(h.Store.getProgress('episode','e1'),null);
+  assert.equal(h.Store.hasNewEpisode('s1'),false);
+  h.ViewerProfiles.switchTo(p2.id);
+  assert.equal(h.Store.isFav('movie','dela'),true);
+  assert.equal(h.Store.getProgress('episode','e1').completed,true);
+});
+test('Local não cria perfil e Premium expirado volta ao Principal sem apagar',()=>{
+  const h=harness();account(h);
+  assert.equal(h.ViewerProfiles.create('Sem Premium'),null);
+  session(h);
+  const p2=h.ViewerProfiles.create('Esposa');
+  h.ViewerProfiles.switchTo(p2.id);
+  h.Store.toggleFav({type:'movie',id:'dela',name:'Dela'});h.Store.flushNow();
+  h.Sync.entitlement={active:true,expires_at:new Date(Date.now()-1000).toISOString()};
+  h.ViewerProfiles.onEntitlementChanged();
+  assert.equal(h.ViewerProfiles.effectiveId(),'principal');
+  assert.equal(h.Store.isFav('movie','dela'),false);
+  h.Sync.entitlement={active:true,expires_at:new Date(Date.now()+86400000).toISOString()};
+  h.ViewerProfiles.onEntitlementChanged();
+  assert.equal(h.ViewerProfiles.effectiveId(),p2.id);
+  assert.equal(h.Store.isFav('movie','dela'),true); // nada apagado
+});
+test('sem migração 004: perfis locais degradam sem misturar a nuvem',async()=>{
+  const h=harness();account(h);session(h);
+  const task=h.ViewerProfiles.refreshFromServer();await tick();await tick();await tick();
+  assert.match(h.pending[0].url,/viewer_profiles/);
+  h.pending[0].done({message:'relation does not exist'},404);
+  assert.equal(await task,false);
+  assert.equal(h.ViewerProfiles.serverState,'missing');
+  assert.match(h.ViewerProfiles.serverMessage(),/004/);
+  const p2=h.ViewerProfiles.create('Esposa');
+  h.ViewerProfiles.switchTo(p2.id);
+  h.Store.toggleFav({type:'movie',id:'dela',name:'Dela'});h.Store.flushNow();
+  const before=h.pending.length;
+  await h.Sync.flush(true);
+  assert.equal(h.pending.length,before); // não envia sem profile_id
+  assert.equal(await h.Sync.pullAll(true),false); // nem baixa misturando
+  assert.ok(h.Sync.pendingCount()>0); // fica na fila, sem perder
+});
+test('legendas: preferência por perfil, idioma, tamanho/fundo e faixa lembrada',()=>{
+  const h=harness();account(h);
+  assert.deepEqual({...h.SubPrefs.get()},{enabled:true,lang:'por',size:'normal',bg:true});
+  h.SubPrefs.set({size:'grande',bg:false});
+  const classes=new Set();
+  h.Player.v={textTracks:[{kind:'subtitles',language:'eng',label:'English',mode:'disabled'},
+      {kind:'subtitles',language:'pt-BR',label:'Português',mode:'disabled'}],
+    audioTracks:[{language:'eng',label:'English',enabled:true},{language:'por',label:'Português',enabled:false}],
+    classList:{add:c=>classes.add(c),remove:c=>classes.delete(c),toggle:(c,on)=>on?classes.add(c):classes.delete(c)}};
+  h.Player.ctx={type:'movie',id:'m1'};
+  h.Player.applyTrackPrefs();
+  assert.equal(h.Player.v.textTracks[1].mode,'showing'); // pt-BR casa com por
+  assert.ok(classes.has('sub-size-grande')&&classes.has('sub-nobg'));
+  h.SubPrefs.remember(h.Player.ctx,{sub:'off',audio:{lang:'por',label:'Português'}});
+  h.Player.applyTrackPrefs();
+  assert.equal(h.Player.v.textTracks[1].mode,'disabled'); // lembrada vence a preferência
+  assert.equal(h.Player.v.audioTracks[1].enabled,true);
+  h.SubPrefs.set({enabled:false});
+  h.Player.ctx={type:'movie',id:'m2'};
+  h.Player.applyTrackPrefs();
+  assert.equal(h.Player.v.textTracks[0].mode,'disabled');
+  h.Player.v.textTracks=[];h.Player.applyTrackPrefs(); // sem legenda no stream: nada quebra
+  const html=fs.readFileSync(__dirname+'/../app/index.html','utf8');
+  assert.match(html,/id="screen-profiles"/);
+  assert.match(source,/Quem está assistindo\?/);
+  assert.doesNotMatch(source,/Minha lista/);
 });

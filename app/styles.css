@@ -542,3 +542,34 @@ html, body {
 
 .s-card.focused { box-shadow:0 0 0 4px rgba(62,224,197,.65); }
 .boot { -webkit-transition:opacity .3s ease-out; transition:opacity .3s ease-out; }
+
+/* Perfis Premium: quem está assistindo */
+#screen-profiles { background:#07090e; }
+#profiles-content { position:absolute; left:0; top:0; width:1920px; height:1080px; padding:150px 220px; box-sizing:border-box; text-align:center; }
+.profiles-title { font-size:64px; color:#fff; margin:0 0 18px; }
+.profiles-sub { font-size:27px; line-height:1.5; color:#aeb8cc; max-width:1100px; margin:0 auto 60px; }
+.profiles-sub.warn { color:#f5c518; margin:44px auto 0; }
+.profiles-row { text-align:center; }
+.profile-tile { display:inline-block; vertical-align:top; width:250px; margin:0 26px; cursor:pointer; }
+.profile-avatar { width:220px; height:220px; margin:0 auto; border-radius:28px; font-size:92px; font-weight:800; line-height:220px; color:#07110f; }
+.profile-avatar.add { background:#141a28; color:#8c94a8; border:3px dashed #39435c; box-sizing:border-box; }
+.profile-name { margin-top:22px; font-size:32px; font-weight:700; color:#dbe3f2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.profile-tile.current .profile-name { color:#3ee0c5; }
+.profile-tile.focused .profile-avatar { box-shadow:0 0 0 6px #fff,0 0 0 12px rgba(62,224,197,.55); }
+.profile-tile.focused .profile-name { color:#fff; }
+.profiles-btns { margin-top:70px; }
+.profiles-form { max-width:760px; margin:0 auto; text-align:left; }
+.profiles-form .s-input { width:100%; box-sizing:border-box; }
+.profile-colors { margin:36px 0 8px; }
+.profile-swatch { display:inline-block; width:76px; height:76px; border-radius:20px; margin-right:20px; cursor:pointer; }
+.profile-swatch.selected { box-shadow:0 0 0 4px #07090e,0 0 0 8px #fff; }
+.profile-swatch.focused { box-shadow:0 0 0 5px #fff,0 0 0 10px rgba(62,224,197,.65); }
+.nav-avatar { position:absolute; left:24px; top:18px; width:44px; height:44px; border-radius:12px; font-size:21px; font-weight:800; line-height:44px; text-align:center; color:#07110f; }
+
+/* Legendas do player HTML5 (quando a TV expõe faixas de texto) */
+#video::cue { color:#fff; font-family:sans-serif; }
+#video.sub-bg::cue { background:rgba(0,0,0,.75); }
+#video.sub-nobg::cue { background:transparent; text-shadow:0 2px 6px rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.95); }
+#video.sub-size-pequena::cue { font-size:72%; }
+#video.sub-size-normal::cue { font-size:100%; }
+#video.sub-size-grande::cue { font-size:145%; }

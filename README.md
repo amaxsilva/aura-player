@@ -50,6 +50,31 @@ conteúdo embutido: o usuário conecta a fonte licenciada do próprio serviço
   depende de o serviço listar os episódios no detalhe da série; na primeira
   observação não há selo (só cria a base).
 
+## Detalhes, perfis Premium e legendas
+
+- **Detalhes mais ricos**: nota, ano, duração formatada, gênero,
+  classificação indicativa, país, sinopse, elenco/direção e tempo por
+  episódio — somente quando o serviço fornece; campo ausente não aparece
+  e nada é inventado. Hero usa o mesmo resumo, sem pesar a navegação.
+- **Perfis de exibição Premium** (ideia do dono): até 3 perfis por conta,
+  tela "Quem está assistindo?" ao abrir com Premium ativo, troca pelo menu
+  lateral/Configurações, criar/editar/excluir (nome + cor). Cada perfil tem
+  favoritos, Continuar assistindo, episódios assistidos e selo de episódio
+  novo separados; os dados existentes são o perfil Principal. Local é um
+  perfil só; Premium expirado volta ao Principal sem apagar os outros.
+  Não confundir com serviço: continua um serviço conectado por vez.
+  Na nuvem depende de `supabase-premium/004_perfis_premium.sql`
+  (**preparada, ainda não aplicada** — aguardando aprovação): tabela
+  `viewer_profiles`, `profile_id` em favoritos/histórico, backfill para o
+  Principal, limite de 3 e RLS com entitlement no servidor. Sem a 004, os
+  perfis funcionam nesta TV e o sync dos demais perfis aguarda, sem
+  misturar com o Principal (mensagem nas Configurações).
+- **Legendas**: em Configurações, ligada/desligada ao reproduzir, idioma
+  preferido, tamanho e fundo (por perfil nesta TV), aplicados às faixas
+  de texto do player HTML5 quando a TV as expõe; faixa de áudio/legenda
+  escolhida fica lembrada por título. Sem faixa no stream, nada quebra.
+  Sem "Minha lista": Favoritos é a única lista, por decisão do dono.
+
 ## Testes e pacote
 
 ```sh
