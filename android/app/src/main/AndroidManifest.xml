@@ -34,11 +34,13 @@
              usuário e frequentemente só oferece HTTP. A tela de login do app
              avisa quando a URL é HTTP sem criptografia e recomenda HTTPS. -->
 
+        <!-- Sem screenOrientation fixo: a MainActivity decide em tempo de
+             execução (TV/TV Box sempre landscape; celular/tablet portrait
+             fora do player e landscape só durante a reprodução). -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:screenOrientation="sensorLandscape"
-            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|density|fontScale|uiMode|navigation|touchscreen"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <!-- Celular/tablet -->

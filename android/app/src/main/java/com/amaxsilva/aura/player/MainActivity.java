@@ -1,7 +1,12 @@
 package com.amaxsilva.aura.player;
 
 import android.app.Activity;
+import android.app.UiModeManager;
+import android.content.Context;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.view.InputDevice;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -35,6 +40,8 @@ public class MainActivity extends Activity {
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
     private volatile boolean inputFocused = false;
+    private boolean isTvDevice = false;
+    private volatile boolean jsPlayerActive = false;
 
     /** Ponte mínima exposta ao JavaScript como window.AuraAndroid. */
     public class Bridge {
@@ -52,13 +59,25 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean isTv() {
-            return getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
+            return isTvDevice;
+        }
+
+        /** Estado real da tela de reprodução (observado no JS, não no clique). */
+        @JavascriptInterface
+        public void setPlayerActive(final boolean active) {
+            jsPlayerActive = active;
+            runOnUiThread(new Runnable() {
+                @Override public void run() { applyOrientationAndSystemUi(); }
+            });
         }
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        isTvDevice = detectTvDevice();
+        // Decide antes de desenhar: TV nasce landscape, celular/tablet portrait.
+        applyOrientationAndSystemUi();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setBackgroundDrawableResource(android.R.color.black);
 
@@ -119,7 +138,7 @@ public class MainActivity extends Activity {
                         FrameLayout.LayoutParams.MATCH_PARENT,
                         FrameLayout.LayoutParams.MATCH_PARENT));
                 webView.setVisibility(View.GONE);
-                applyImmersive();
+                applyOrientationAndSystemUi();
             }
 
             @Override
@@ -130,7 +149,7 @@ public class MainActivity extends Activity {
                 webView.setVisibility(View.VISIBLE);
                 if (customViewCallback != null) customViewCallback.onCustomViewHidden();
                 customViewCallback = null;
-                applyImmersive();
+                applyOrientationAndSystemUi();
             }
         });
 
@@ -139,9 +158,56 @@ public class MainActivity extends Activity {
         webView.setFocusableInTouchMode(true);
         webView.requestFocus();
 
-        boolean tv = getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
-        webView.loadUrl("file:///android_asset/www/index.html" + (tv ? "?tv=1" : ""));
-        applyImmersive();
+        webView.loadUrl("file:///android_asset/www/index.html" + (isTvDevice ? "?tv=1" : ""));
+        applyOrientationAndSystemUi();
+    }
+
+    /**
+     * TV de verdade ou TV Box: UiMode television, Leanback ou feature de TV.
+     * Heurística segura p/ TV Box sem Leanback: sem touchscreen E com D-pad
+     * (celular comum tem touchscreen, então nunca cai aqui).
+     */
+    private boolean detectTvDevice() {
+        PackageManager pm = getPackageManager();
+        UiModeManager ui = (UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
+        if (ui != null && ui.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION) return true;
+        if (pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) return true;
+        if (pm.hasSystemFeature("android.hardware.type.television")) return true;
+        boolean touch = pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+                || pm.hasSystemFeature(PackageManager.FEATURE_FAKETOUCH);
+        if (!touch) {
+            int[] ids = InputDevice.getDeviceIds();
+            for (int id : ids) {
+                InputDevice d = InputDevice.getDevice(id);
+                if (d != null && (d.getSources() & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean playerActive() {
+        return jsPlayerActive || customView != null;
+    }
+
+    /**
+     * Regra de orientação: TV/TV Box sempre landscape; celular/tablet
+     * portrait na navegação/login e landscape só com o player ativo.
+     * configChanges no manifesto evita recriar a Activity/WebView na rotação.
+     */
+    private void applyOrientationAndSystemUi() {
+        boolean landscape = isTvDevice || playerActive();
+        setRequestedOrientation(landscape
+                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+        if (landscape) {
+            applyImmersive();
+        } else {
+            // Portrait: barras do sistema visíveis p/ teclado/login confortáveis.
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        }
     }
 
     private void applyImmersive() {
@@ -158,7 +224,7 @@ public class MainActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) applyImmersive();
+        if (hasFocus) applyOrientationAndSystemUi();
     }
 
     @Override
@@ -171,7 +237,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (webView != null) webView.onResume();
-        applyImmersive();
+        applyOrientationAndSystemUi();
     }
 
     @Override
@@ -216,7 +282,7 @@ public class MainActivity extends Activity {
                 webView.setVisibility(View.VISIBLE);
                 if (customViewCallback != null) customViewCallback.onCustomViewHidden();
                 customViewCallback = null;
-                applyImmersive();
+                applyOrientationAndSystemUi();
                 return true;
             }
             sendJsKey(27); // Escape = Voltar no app (fecha player/modal, pergunta sair na raiz)

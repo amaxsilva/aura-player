@@ -163,3 +163,177 @@ body.and-phone .profile-name { font-size: 44px; }
 body.and-phone .profile-swatch, body.and-phone .profile-avatar-opt { width: 96px; height: 96px; }
 body.and-phone .profile-avatar-opt { line-height: 96px; font-size: 44px; }
 body.and-phone .profile-avatar-opt.has-icon svg { width: 80px; height: 80px; margin: 8px; }
+
+/* =====================================================================
+   Portrait real (celular/tablet fora do player): palco lógico 1080x1920.
+   A Activity mantém portrait na navegação/login e só gira para landscape
+   com a tela de reprodução ativa; TV/TV Box nunca entra aqui.
+   ===================================================================== */
+body.and-portrait #app,
+body.and-portrait .screen { width: 1080px; height: 1920px; }
+body.and-portrait .boot { width: 1080px; height: 1920px; }
+body.and-portrait .scroll-y {
+  overflow-y: auto !important; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch; touch-action: pan-y;
+}
+body.and-portrait .rows-hint, body.and-portrait .grid-hint { display: none; }
+
+/* Login empilhado, confortável com teclado */
+body.and-portrait .login-aura { width: 1080px; height: 1920px; }
+body.and-portrait .login-left {
+  left: 70px; right: 70px; top: 70px; width: auto; text-align: center;
+}
+body.and-portrait .login-left .aura-logo { width: 150px; height: 150px; margin: 0 auto 10px; }
+body.and-portrait .login-left .brand-name { font-size: 72px; }
+body.and-portrait .login-left .brand-name span { display: inline; margin-left: 16px; font-size: 30px; }
+body.and-portrait .login-tag { font-size: 34px; margin-top: 18px; }
+body.and-portrait .login-box {
+  left: 60px; right: 60px; top: 560px; width: auto; padding: 48px 52px;
+}
+body.and-portrait.and-keyboard .login-left { display: none; }
+body.and-portrait.and-keyboard .login-box { top: 40px; }
+
+/* Menu vira barra inferior de toque */
+body.and-portrait #sidebar,
+body.and-portrait #sidebar.expanded {
+  left: 0; right: 0; top: auto; bottom: 0; width: 1080px; height: 190px;
+  display: flex; align-items: stretch; z-index: 40;
+  background: rgba(9,12,20,0.97); box-shadow: 0 -18px 50px rgba(0,0,0,0.6);
+}
+body.and-portrait .nav-logo { display: none; }
+body.and-portrait .nav-items { display: flex; flex: 1; margin: 0; align-items: stretch; }
+body.and-portrait .nav-bottom { position: static; display: flex; width: auto; align-items: stretch; }
+body.and-portrait .nav-sep { display: none; }
+body.and-portrait .nav-item {
+  flex: 1; height: auto; margin: 14px 6px; border-radius: 22px; text-align: center;
+}
+body.and-portrait .nav-item svg {
+  position: static; display: block; width: 58px; height: 58px; margin: 22px auto 6px;
+}
+body.and-portrait .nav-item .lbl {
+  position: static; display: block; opacity: 1; line-height: 1.15;
+  font-size: 27px; white-space: normal;
+}
+body.and-portrait .nav-avatar {
+  position: static; display: block; width: 58px; height: 58px;
+  margin: 22px auto 6px; line-height: 58px; font-size: 28px;
+}
+body.and-portrait .nav-avatar.has-icon svg { margin: 4px auto; }
+body.and-portrait .sync-dot { left: auto; right: 14px; top: 12px; }
+body.and-portrait #home-main { left: 0; top: 0; width: 1080px; height: 1730px; }
+body.and-portrait #rows-view, body.and-portrait #browse-view { width: 1080px; height: 1730px; }
+
+/* Home: hero compacto + fileiras */
+body.and-portrait #hero { width: 1080px; height: 620px; }
+body.and-portrait #hero-bg, body.and-portrait #hero-bg-next { width: 1080px; height: 620px; }
+body.and-portrait #hero-bg.hero-poster, body.and-portrait #hero-bg-next.hero-poster {
+  right: 50px; top: 30px; width: 360px; height: 540px;
+}
+body.and-portrait .hero-shade { width: 1080px; height: 620px; }
+body.and-portrait .hero-info { left: 56px; top: 64px; width: 760px; }
+body.and-portrait #hero-title { font-size: 76px; max-height: 162px; }
+body.and-portrait #home-shortcuts { left: 56px; top: 520px; right: 40px; white-space: nowrap; overflow: hidden; }
+body.and-portrait .home-chip { height: 76px; line-height: 76px; font-size: 32px; padding: 0 34px; }
+body.and-portrait #rows-viewport { top: 640px; width: 1080px; height: 1090px; }
+body.and-portrait #rows-track { width: 1080px; }
+body.and-portrait .row { width: 1080px; }
+body.and-portrait .row-head { left: 56px; }
+body.and-portrait .row-cards { left: 56px; zoom: 0.86; }
+body.and-portrait .rows-state { left: 70px; top: 760px; width: 940px; }
+
+/* Grade/categorias/busca: categorias em faixa horizontal rolável */
+body.and-portrait #cat-col,
+body.and-portrait .top-categories #cat-col {
+  left: 0; top: 0; width: 1080px; height: 360px; background: #0b0e16;
+}
+body.and-portrait #browse-section-title,
+body.and-portrait .top-categories #browse-section-title {
+  display: block; position: absolute; left: 56px; top: 34px; margin: 0;
+  max-width: 620px; font-size: 52px; line-height: 62px; color: #fff;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+body.and-portrait .search-wrap,
+body.and-portrait .top-categories .search-wrap {
+  position: absolute; left: 56px; right: 56px; top: 118px; width: auto; margin: 0;
+}
+body.and-portrait #search-input,
+body.and-portrait .top-categories #search-input { height: 96px; font-size: 38px; }
+body.and-portrait .search-ico { top: 30px; }
+body.and-portrait .search-clear { top: 20px; width: 60px; height: 60px; }
+body.and-portrait #cat-list,
+body.and-portrait .top-categories #cat-list {
+  left: 24px; right: 24px; top: 238px; bottom: auto; width: auto; height: 104px;
+  margin: 0; padding: 8px 12px; white-space: nowrap;
+  overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+}
+body.and-portrait .cat-item,
+body.and-portrait .top-categories .cat-item {
+  display: inline-block; vertical-align: top; max-width: 460px; height: 80px;
+  margin: 0 8px; padding: 16px 30px; border-radius: 40px;
+  font-size: 34px; line-height: 48px; background: rgba(255,255,255,.055);
+}
+body.and-portrait .cat-name { display: inline-block; max-width: 340px; vertical-align: top; }
+body.and-portrait .cat-count,
+body.and-portrait .top-categories .cat-count {
+  position: static; margin-left: 14px; font-size: 27px; vertical-align: top;
+}
+body.and-portrait #grid-col,
+body.and-portrait .top-categories #grid-col {
+  left: 0; top: 360px; width: 1080px; height: 1370px;
+}
+body.and-portrait .grid-head,
+body.and-portrait .top-categories .grid-head { left: 56px; top: 26px; right: 50px; height: 118px; }
+body.and-portrait #grid-title { font-size: 48px; max-width: 760px; }
+body.and-portrait #grid-selected, body.and-portrait .grid-epg { font-size: 29px; }
+body.and-portrait #grid,
+body.and-portrait .top-categories #grid { left: 28px; top: 150px; width: 1024px; height: 1200px; }
+body.and-portrait .grid-state,
+body.and-portrait .top-categories .grid-state { left: 70px; top: 260px; right: 70px; }
+
+/* Detalhes/episódios com rolagem natural */
+body.and-portrait #d-backdrop { width: 1080px; height: 900px; }
+body.and-portrait .d-shade { width: 1080px; height: 1920px; }
+body.and-portrait #d-content { width: 1080px; height: 1920px; padding: 64px 60px 90px; }
+body.and-portrait .d-wrap { min-height: 0; }
+body.and-portrait .d-poster { position: relative; width: 300px; height: 450px; margin-bottom: 44px; }
+body.and-portrait .d-info { margin-left: 0; max-width: none; }
+body.and-portrait .d-title { font-size: 76px; }
+body.and-portrait .d-plot { max-height: none; }
+body.and-portrait .d-line { max-height: none; }
+body.and-portrait .d-actions .btn { margin: 0 16px 18px 0; }
+body.and-portrait .d-seasons {
+  white-space: nowrap; overflow-x: auto; overflow-y: hidden;
+  -webkit-overflow-scrolling: touch; touch-action: pan-x; padding-bottom: 18px;
+}
+body.and-portrait .ep { max-width: none; padding: 28px 34px 28px 130px; }
+body.and-portrait .ep-watch {
+  position: static; display: inline-block; margin: 18px 0 4px;
+  min-width: 300px; height: 76px; line-height: 76px; font-size: 31px;
+}
+
+/* Configurações/privacidade/perfis */
+body.and-portrait #settings-content, body.and-portrait #privacy-content {
+  width: 1080px; height: 1920px; padding: 64px 60px 90px;
+}
+body.and-portrait .s-card { max-width: none; padding: 40px 44px; }
+body.and-portrait .s-row b { display: block; width: auto; margin-bottom: 4px; }
+body.and-portrait .s-input, body.and-portrait .s-card .pass-wrap { max-width: none; }
+body.and-portrait .s-btns .btn { margin: 0 16px 18px 0; }
+body.and-portrait #profiles-content {
+  width: 1080px; height: 1920px; padding: 110px 60px;
+  overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;
+}
+body.and-portrait .profile-tile { width: 280px; margin: 0 22px 44px; }
+body.and-portrait .profiles-form { max-width: none; }
+body.and-portrait .profiles-btns .btn { margin: 0 14px 18px; }
+
+/* Modal/toast dentro do palco portrait */
+body.and-portrait .modal { width: 1080px; height: 1920px; }
+body.and-portrait .modal-box {
+  left: 60px; right: 60px; top: 420px; width: auto; max-height: 1080px;
+  overflow-y: auto; -webkit-overflow-scrolling: touch;
+}
+body.and-portrait .modal-btns { white-space: normal; }
+body.and-portrait .modal-btns .btn { display: block; margin: 0 0 16px; text-align: center; }
+body.and-portrait .toast { width: 920px; margin-left: -460px; bottom: 230px; }
