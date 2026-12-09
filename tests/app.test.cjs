@@ -350,11 +350,42 @@ test('continuar assistindo adota histórico de escopo legado do mesmo serviço',
   assert.equal(h.Store.isFav('movie','m1'),false); // favoritos não são adotados
   assert.ok(h.LS.get('v3.'+oldScope+'.progress',null)); // chave antiga intacta
 });
-test('hero: sem backdrop largo, capa vertical na lateral sem deformar nem flash',()=>{
+test('hero: capa vertical só em Continuar/Favoritos; demais fileiras intactas',async()=>{
   const css=fs.readFileSync(__dirname+'/../app/styles.css','utf8');
-  // Backdrop largo continua preferido; pôster só como fallback lateral.
-  assert.match(source,/bg: inf\.backdrop \|\| poster \|\| null, poster: !inf\.backdrop && !!poster/);
-  assert.match(source,/var poster = inf\.poster \|\| it\.img \|\| ''/);
+  const h=harness(), calls=[];
+  h.Home.setHero=hero=>calls.push(hero);
+  h.document.getElementById('hero-bg')._url='poster-anterior.jpg';
+  h.document.getElementById('hero-bg')._poster=true;
+  let backdrop='';
+  h.Catalog.info=()=>Promise.resolve({info:{name:'Série',plot:'Sinopse',cover:'capa.jpg',backdrop_path:backdrop?[backdrop]:[]},episodes:{}});
+  const item={type:'series',id:'s1',name:'Série',img:'capa-card.jpg'};
+  async function focus(kind){
+    calls.length=0; h.Home.heroKey=null;
+    h.Home.applyHero({kind,key:kind,title:kind,state:'ready',items:[item]},0);
+    const initial=calls[calls.length-1];
+    [...h.timeouts.values()].pop()(); await tick();
+    return {initial,final:calls[calls.length-1]};
+  }
+  for(const kind of ['continue','fav']){
+    const r=await focus(kind);
+    assert.equal(r.final.bg,'capa.jpg',kind);
+    assert.equal(r.final.poster,true,kind);
+  }
+  for(const kind of ['home-cat','cat']){
+    const r=await focus(kind);
+    assert.equal(r.initial.bg,null,kind+' não reaproveita pôster anterior');
+    assert.equal(r.final.bg,null,kind+' sem backdrop fica vazio');
+    assert.equal(r.final.poster,false,kind);
+  }
+  backdrop='backdrop.jpg';
+  const recent=await focus('home-cat');
+  assert.equal(recent.final.bg,'backdrop.jpg'); // recentes mantêm backdrop largo
+  assert.equal(recent.final.poster,false);
+  calls.length=0; h.Home.heroKey=null;
+  h.Home.applyHero({kind:'home-cat',key:'home-live',title:'TV ao vivo',state:'ready',
+    items:[{type:'live',id:'c1',name:'Canal',img:'logo.png',num:7}]},0);
+  assert.equal(calls[calls.length-1].bg,null); // TV ao vivo sem imagem no hero
+  assert.equal(calls[calls.length-1].poster,false);
   // Troca só após carregar/decodificar (duas camadas), como na v5.
   assert.match(source,/setHeroBg: function \(url, poster\)/);
   assert.match(source,/im\.onload/);

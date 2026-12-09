@@ -2803,12 +2803,16 @@
           plot: r.kind === 'cat' ? 'Todos os títulos desta categoria, organizados para navegar pelo controle.' : '', bg: null});
         return;
       }
-      var key = it.type + '|' + it.id;
+      // O fallback de capa é exclusivo de Continuar assistindo/Favoritos.
+      // Incluir isso na chave evita reaproveitar o pôster ao focar o mesmo
+      // título numa fileira comum (recentes/categoria), e vice-versa.
+      var posterFallback = r.kind === 'continue' || r.kind === 'fav';
+      var key = (posterFallback ? 'special' : 'normal') + '|' + it.type + '|' + it.id;
       if (this.heroKey === key) return;
       if (it.type === 'live') {
         this.heroKey = key;
         this.setHero({kicker: r.title, title: it.name, meta: it.num ? 'Canal ' + it.num : '', plot: '',
-          bg: it.img || null, poster: !!it.img});
+          bg: null, poster: false});
         return;
       }
       this.heroKey = key;
@@ -2818,13 +2822,16 @@
       if (ratingText(it.rating)) meta.push(ratingText(it.rating));
       // Sem flash: mantém a imagem anterior (ou o gradiente neutro) até o
       // detalhe chegar em loadHeroInfo e a nova capa carregar/decodificar.
+      // Fora das fileiras especiais, um pôster anterior não pode vazar.
+      var keepBg = $('hero-bg')._url || null, keepPoster = !!$('hero-bg')._poster;
+      if (!posterFallback && keepPoster) { keepBg = null; keepPoster = false; }
       this.setHero({kicker: r.title, title: it.name, meta: meta.join('   ·   '), plot: '',
-        bg: $('hero-bg')._url || null, poster: !!$('hero-bg')._poster});
+        bg: keepBg, poster: keepPoster});
       var self = this;
       // Detalhes (sinopse, banner) só depois que o foco "para" no item.
-      this.heroInfoTimer = setTimeout(function () { self.loadHeroInfo(it, key, r.title); }, 550);
+      this.heroInfoTimer = setTimeout(function () { self.loadHeroInfo(it, key, r.title, posterFallback); }, 550);
     },
-    loadHeroInfo: function (it, key, kicker) {
+    loadHeroInfo: function (it, key, kicker, posterFallback) {
       var self = this;
       if (this.heroCancel) this.heroCancel.cancel();
       this.heroCancel = new Cancel();
@@ -2832,15 +2839,16 @@
         if (self.heroKey !== key) return;
         var inf = it.type === 'movie' ? parseMovie(d, it) : parseSeries(d, it);
         var meta = detailMeta(inf, it.type);
-        // Backdrop largo é o preferido; sem ele (comum em Continuar
-        // assistindo/Favoritos), a capa vertical entra na lateral direita.
-        var poster = inf.poster || it.img || '';
+        // Backdrop largo é o preferido em todas as fileiras. Sem ele, a
+        // capa vertical só entra em Continuar assistindo/Favoritos; nas
+        // demais fileiras o hero fica sem imagem, como antes.
+        var poster = posterFallback ? (inf.poster || it.img || '') : '';
         self.setHero({kicker: kicker, title: inf.title, meta: meta.join('   ·   '), plot: inf.plot,
           bg: inf.backdrop || poster || null, poster: !inf.backdrop && !!poster});
       }, function (err) {
         if (err.code === 'aborted' || self.heroKey !== key) return;
         Log.warn('Destaque: falha ao buscar detalhes', err);
-        if (it.img) self.setHero({kicker: kicker, title: it.name, meta: '', plot: '', bg: it.img, poster: true});
+        if (posterFallback && it.img) self.setHero({kicker: kicker, title: it.name, meta: '', plot: '', bg: it.img, poster: true});
       });
     },
 
