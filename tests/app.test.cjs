@@ -18,7 +18,7 @@ function harness() {
   }};
   const context=vm.createContext({window:{localStorage,atob:(x)=>Buffer.from(x,'base64').toString('binary')},document,console,Promise,Date,Math,JSON,
     setTimeout:fn=>{timeouts.set(++timerId,fn);return timerId;},clearTimeout:id=>timeouts.delete(id),setInterval:fn=>{intervals.set(++timerId,fn);return timerId;},clearInterval:id=>intervals.delete(id),XMLHttpRequest:XHR});
-  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64, ViewerProfiles:ViewerProfiles, SubPrefs:SubPrefs, parseMovie:parseMovie, parseSeries:parseSeries, detailMeta:detailMeta, fmtDurationText:fmtDurationText, ageRatingText:ageRatingText};})();'),context);
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64, ViewerProfiles:ViewerProfiles, PROFILE_AVATARS:PROFILE_AVATARS, avatarSvg:avatarSvg, validAvatar:validAvatar, SubPrefs:SubPrefs, parseMovie:parseMovie, parseSeries:parseSeries, detailMeta:detailMeta, fmtDurationText:fmtDurationText, ageRatingText:ageRatingText};})();'),context);
   const api=context.window.testing;
   // Testes do motor de sync usam config falsa; o app publicado roda Local (config vazia).
   api.CONFIG.SUPABASE_URL='https://project.example'; api.CONFIG.SUPABASE_ANON_KEY='public-test-key';
@@ -223,7 +223,7 @@ test('aviso agendado da conta antiga não aparece depois de trocar a conta',()=>
 
 test('base grade: Local padrão sem sessão, Premium configurado e demonstração isolada',()=>{
   const info=JSON.parse(fs.readFileSync(__dirname+'/../app/appinfo.json','utf8'));
-  assert.equal(info.id,'com.amaxsilva.aura.player'); assert.equal(info.version,'2.0.0');
+  assert.equal(info.id,'com.amaxsilva.aura.player'); assert.equal(info.version,'2.0.1');
   assert.match(source,/mispwjrqhqpplokokalr\.supabase\.co/); assert.match(source,/Ver demonstração|login-demo/);
   assert.doesNotMatch(source,/var Profiles|login-profiles/);
   const h=harness();
@@ -350,11 +350,16 @@ test('continuar assistindo adota histórico de escopo legado do mesmo serviço',
   assert.equal(h.Store.isFav('movie','m1'),false); // favoritos não são adotados
   assert.ok(h.LS.get('v3.'+oldScope+'.progress',null)); // chave antiga intacta
 });
-test('hero nunca mostra pôster quadrado',()=>{
+test('hero: sem backdrop largo, capa vertical na lateral sem deformar nem flash',()=>{
   const css=fs.readFileSync(__dirname+'/../app/styles.css','utf8');
-  assert.doesNotMatch(source,/poster: true/);
-  assert.doesNotMatch(css,/hero-bg\.poster/);
-  assert.match(source,/bg: inf\.backdrop \|\| null/);
+  // Backdrop largo continua preferido; pôster só como fallback lateral.
+  assert.match(source,/bg: inf\.backdrop \|\| poster \|\| null, poster: !inf\.backdrop && !!poster/);
+  assert.match(source,/var poster = inf\.poster \|\| it\.img \|\| ''/);
+  // Troca só após carregar/decodificar (duas camadas), como na v5.
+  assert.match(source,/setHeroBg: function \(url, poster\)/);
+  assert.match(source,/im\.onload/);
+  // Capa 2:3 inteira (contain), sem esticar.
+  assert.match(css,/#hero-bg\.hero-poster, #hero-bg-next\.hero-poster \{[^}]*width:424px; height:636px; background-size:contain/);
 });
 test('configurações: bloco do plano é focável antes do e-mail',()=>{
   assert.match(source,/data-fid', 's-plan'/);
@@ -448,6 +453,50 @@ test('sem migração 004: perfis locais degradam sem misturar a nuvem',async()=>
   assert.equal(h.pending.length,before); // não envia sem profile_id
   assert.equal(await h.Sync.pullAll(true),false); // nem baixa misturando
   assert.ok(h.Sync.pendingCount()>0); // fica na fila, sem perder
+});
+test('avatar de perfil: ícones originais, persistência local e inicial como padrão',()=>{
+  const h=harness();account(h);session(h);
+  assert.equal(h.PROFILE_AVATARS.length,8);
+  for(const a of h.PROFILE_AVATARS) assert.match(h.avatarSvg(a.id),/^<svg viewBox="0 0 100 100"/);
+  assert.equal(h.avatarSvg('personagem-de-terceiro'),'');
+  assert.equal(h.validAvatar('unicornio'),'unicornio');
+  const p=h.ViewerProfiles.create('Amax','#7c8cff','unicornio');
+  assert.equal(p.avatar,'unicornio');
+  assert.equal(h.ViewerProfiles.byId(p.id).avatar,'unicornio'); // persiste local
+  h.ViewerProfiles.update(p.id,'Amax','#7c8cff','planeta');
+  assert.equal(h.ViewerProfiles.byId(p.id).avatar,'planeta');
+  h.ViewerProfiles.update(p.id,'Amax','#7c8cff','');
+  assert.equal(h.ViewerProfiles.byId(p.id).avatar,''); // volta à inicial
+  assert.equal(h.ViewerProfiles.byId('principal').avatar,''); // existente intacto
+  assert.match(source,/profile-avatar-/); // seletor no editar perfil
+  assert.match(source,/paintAvatar\(av, p\)/); // menu lateral e tiles
+});
+test('sem migração 005: avatar fica local e sync de perfis não quebra',async()=>{
+  const h=harness();account(h);session(h);
+  const p=h.ViewerProfiles.create('Amax','#7c8cff','raposa'); // create já dispara o refresh
+  await tick();await tick();await tick();
+  assert.match(h.pending[0].url,/avatar/); // tenta com a coluna
+  h.pending[0].done({message:'column viewer_profiles.avatar does not exist'},400);
+  await tick();await tick();await tick();
+  assert.doesNotMatch(h.pending[1].url,/avatar/); // repete sem ela
+  h.pending[1].done([]);
+  await tick();await tick();await tick();
+  const posts=h.pending.slice(2);
+  assert.ok(posts.length>=1);
+  for(const req of posts) assert.equal(req.body.avatar,undefined); // push sem avatar
+  for(const req of posts) req.done(null,201);
+  await tick();await tick();await tick();
+  assert.equal(h.ViewerProfiles.serverState,'ok'); // 004 ok, sync segue
+  assert.equal(h.ViewerProfiles.avatarState,'missing');
+  assert.equal(h.ViewerProfiles.byId(p.id).avatar,'raposa'); // ícone preservado local
+});
+test('com migração 005: avatar sobe e desce da nuvem',async()=>{
+  const h=harness();account(h);session(h);
+  const task=h.ViewerProfiles.refreshFromServer();await tick();await tick();await tick();
+  h.pending[0].done([{id:'srv-1',name:'Principal',color:'#3ee0c5',avatar:'coruja',is_default:true,sort_order:0}]);
+  assert.equal(await task,true);
+  assert.equal(h.ViewerProfiles.avatarState,'ok');
+  assert.equal(h.ViewerProfiles.byId('principal').avatar,'coruja');
 });
 test('legendas: preferência por perfil, idioma, tamanho/fundo e faixa lembrada',()=>{
   const h=harness();account(h);

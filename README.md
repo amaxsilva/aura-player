@@ -16,6 +16,13 @@ conteúdo embutido: o usuário conecta a fonte licenciada do próprio serviço
   docs/checklist de submissão LG em `docs/`, site/painel em `site/`.
 - Performance de capas: decode assíncrono, pré-carga das próximas linhas da
   grade e composição (`will-change`) no foco/grade, sem mudar o visual.
+- Versão 2.0.1 (v7 de teste, pós-submissão LG da 2.0.0): hero da tela
+  inicial usa a capa vertical na lateral direita quando o serviço não manda
+  backdrop largo (Continuar assistindo/Favoritos), sem deformar nem flash;
+  perfis Premium ganham avatares originais coloridos (SVG inline) além da
+  inicial/cor. Sync do avatar entre TVs depende da migração
+  `supabase-premium/005_avatar_perfil.sql` (não aplicada; sem ela o ícone
+  fica nesta TV e o restante do sync segue normal).
 
 ## Portado para esta base (rodada Premium/EPG/PIN)
 

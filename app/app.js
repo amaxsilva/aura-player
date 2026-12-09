@@ -19,7 +19,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '2.0.0';
+  var APP_VERSION = '2.0.1';
 
   // =========================================================================
   // CONFIGURAÇÃO — preencha antes de empacotar
@@ -1097,15 +1097,50 @@
   // funcionam nesta TV e o sync dos demais perfis aguarda (sem misturar).
   // =========================================================================
   var PROFILE_COLORS = ['#3ee0c5', '#f5c518', '#ff6b9d', '#7c8cff', '#ff8a5c', '#9be15d'];
+  // Avatares originais do Aura Player (SVG inline simples, sem arte de
+  // terceiros e sem depender de emoji da TV). '' = inicial do nome.
+  var PROFILE_AVATARS = [
+    {id: 'unicornio', label: 'Unicórnio', svg: '<polygon points="50,4 58,30 42,30" fill="#f5c518"/><path d="M28 34 Q14 58 24 84 L38 78 Q30 56 36 38 Z" fill="#ff6b9d"/><path d="M72 34 Q86 58 76 84 L62 78 Q70 56 64 38 Z" fill="#7c8cff"/><ellipse cx="50" cy="58" rx="27" ry="32" fill="#ffffff"/><ellipse cx="50" cy="76" rx="15" ry="11" fill="#ffd9e8"/><circle cx="41" cy="54" r="4" fill="#20263a"/><circle cx="59" cy="54" r="4" fill="#20263a"/><circle cx="45" cy="76" r="2.6" fill="#c2557f"/><circle cx="55" cy="76" r="2.6" fill="#c2557f"/>'},
+    {id: 'raposa', label: 'Raposa', svg: '<polygon points="18,14 40,34 16,44" fill="#e86a2a"/><polygon points="82,14 60,34 84,44" fill="#e86a2a"/><polygon points="23,22 36,34 21,39" fill="#7a3a14"/><polygon points="77,22 64,34 79,39" fill="#7a3a14"/><path d="M14 42 Q50 22 86 42 Q84 78 50 92 Q16 78 14 42 Z" fill="#f07f35"/><path d="M28 62 Q50 52 72 62 Q66 84 50 92 Q34 84 28 62 Z" fill="#ffffff"/><circle cx="37" cy="52" r="4.4" fill="#20263a"/><circle cx="63" cy="52" r="4.4" fill="#20263a"/><polygon points="43,70 57,70 50,79" fill="#20263a"/>'},
+    {id: 'panda', label: 'Panda', svg: '<circle cx="26" cy="26" r="15" fill="#20263a"/><circle cx="74" cy="26" r="15" fill="#20263a"/><ellipse cx="50" cy="56" rx="34" ry="32" fill="#ffffff"/><ellipse cx="36" cy="52" rx="9" ry="12" fill="#20263a" transform="rotate(-18 36 52)"/><ellipse cx="64" cy="52" rx="9" ry="12" fill="#20263a" transform="rotate(18 64 52)"/><circle cx="37" cy="51" r="3.4" fill="#ffffff"/><circle cx="63" cy="51" r="3.4" fill="#ffffff"/><ellipse cx="50" cy="68" rx="6" ry="4.4" fill="#20263a"/><path d="M42 79 Q50 84 58 79" stroke="#20263a" stroke-width="3.4" fill="none" stroke-linecap="round"/>'},
+    {id: 'coruja', label: 'Coruja', svg: '<path d="M22 30 Q50 10 78 30 Q86 66 70 86 Q50 96 30 86 Q14 66 22 30 Z" fill="#2a9d8f"/><ellipse cx="50" cy="70" rx="19" ry="17" fill="#e9f5ec"/><circle cx="37" cy="46" r="13" fill="#ffffff"/><circle cx="63" cy="46" r="13" fill="#ffffff"/><circle cx="37" cy="47" r="6" fill="#20263a"/><circle cx="63" cy="47" r="6" fill="#20263a"/><polygon points="43,58 57,58 50,67" fill="#f5c518"/><path d="M34 72 q5 5 10 0 M50 76 q5 5 10 0" stroke="#2a9d8f" stroke-width="3" fill="none" stroke-linecap="round"/>'},
+    {id: 'planeta', label: 'Planeta', svg: '<circle cx="50" cy="48" r="27" fill="#7c8cff"/><path d="M27 40 Q42 30 58 38 Q44 46 27 40 Z" fill="#9be15d"/><path d="M38 66 Q54 58 72 64 Q58 76 40 72 Z" fill="#3ee0c5"/><circle cx="62" cy="34" r="5" fill="#ff6b9d"/><ellipse cx="50" cy="56" rx="45" ry="13" fill="none" stroke="#f5c518" stroke-width="6" transform="rotate(-14 50 56)"/><circle cx="16" cy="18" r="3" fill="#ffffff"/><circle cx="86" cy="24" r="2.6" fill="#ffffff"/><circle cx="80" cy="84" r="3" fill="#ffffff"/>'},
+    {id: 'foguete', label: 'Foguete', svg: '<path d="M50 6 Q68 26 66 56 L34 56 Q32 26 50 6 Z" fill="#ffffff"/><path d="M34 48 Q18 62 16 80 L34 72 Z" fill="#ff5468"/><path d="M66 48 Q82 62 84 80 L66 72 Z" fill="#ff5468"/><circle cx="50" cy="38" r="10" fill="#57b8ff"/><circle cx="50" cy="38" r="10" fill="none" stroke="#20263a" stroke-width="3.4"/><path d="M40 60 Q50 92 60 60 Q50 68 40 60 Z" fill="#f5a623"/><path d="M45 62 Q50 80 55 62 Q50 67 45 62 Z" fill="#ffe08a"/>'},
+    {id: 'robo', label: 'Robô', svg: '<line x1="50" y1="10" x2="50" y2="24" stroke="#20263a" stroke-width="5" stroke-linecap="round"/><circle cx="50" cy="9" r="6" fill="#ff5468"/><rect x="18" y="24" width="64" height="52" rx="14" fill="#dfe6f2"/><rect x="10" y="42" width="9" height="18" rx="4" fill="#8c94a8"/><rect x="81" y="42" width="9" height="18" rx="4" fill="#8c94a8"/><circle cx="37" cy="47" r="6.4" fill="#20263a"/><circle cx="63" cy="47" r="6.4" fill="#20263a"/><circle cx="39" cy="45" r="2" fill="#ffffff"/><circle cx="65" cy="45" r="2" fill="#ffffff"/><rect x="38" y="62" width="24" height="6" rx="3" fill="#3ee0c5"/>'},
+    {id: 'baleia', label: 'Baleia', svg: '<path d="M44 22 q-4-10-13-12 M50 20 q0-11 7-15 M56 22 q5-9 14-10" stroke="#57b8ff" stroke-width="4.4" fill="none" stroke-linecap="round"/><path d="M12 58 Q20 32 52 30 Q82 30 88 50 L96 38 Q98 58 86 66 Q76 84 44 82 Q16 80 12 58 Z" fill="#3a86d8"/><path d="M18 64 Q48 76 80 62 Q70 82 44 82 Q24 80 18 64 Z" fill="#dceeff"/><circle cx="34" cy="54" r="4.2" fill="#10233d"/><path d="M20 64 Q28 69 36 66" stroke="#10233d" stroke-width="3.2" fill="none" stroke-linecap="round"/>'}];
+  function validAvatar(id) {
+    id = str(id);
+    for (var i = 0; i < PROFILE_AVATARS.length; i++) if (PROFILE_AVATARS[i].id === id) return id;
+    return '';
+  }
+  function avatarSvg(id) {
+    id = validAvatar(id);
+    if (!id) return '';
+    for (var i = 0; i < PROFILE_AVATARS.length; i++) {
+      if (PROFILE_AVATARS[i].id === id) {
+        return '<svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">' + PROFILE_AVATARS[i].svg + '</svg>';
+      }
+    }
+    return '';
+  }
+  // Pinta um avatar (tile grande ou menu): ícone colorido ou inicial.
+  function paintAvatar(node, p) {
+    if (!node) return;
+    var svg = p ? avatarSvg(p.avatar) : '';
+    node.style.background = p ? p.color : '';
+    if (svg) { node.innerHTML = svg; node.classList.add('has-icon'); }
+    else { node.textContent = initials(p ? p.name : ''); node.classList.remove('has-icon'); }
+  }
   var ViewerProfiles = {
     MAX: 3, serverState: 'unknown', // unknown | ok | missing (migração 004)
+    avatarState: 'unknown', // unknown | ok | missing (migração 005, coluna avatar)
     accountKey: function () {
       var u = Sync.session && Sync.session.user;
       return u && u.id ? 'u.' + u.id : 'local';
     },
     listKey: function () { return 'viewer_profiles.' + this.accountKey(); },
     activeKey: function () { return 'viewer_profile_active.' + this.accountKey(); },
-    defaultProfile: function () { return {id: 'principal', name: 'Principal', color: PROFILE_COLORS[0], isDefault: true, serverId: null}; },
+    defaultProfile: function () { return {id: 'principal', name: 'Principal', color: PROFILE_COLORS[0], avatar: '', isDefault: true, serverId: null}; },
     list: function () {
       var raw = LS.get(this.listKey(), null), out = [], seen = {}, i, p;
       if (isArr(raw)) {
@@ -1114,7 +1149,7 @@
           if (!p || !p.id || seen[p.id]) continue;
           seen[p.id] = 1;
           out.push({id: str(p.id), name: cleanText(p.name) || 'Perfil', color: str(p.color) || PROFILE_COLORS[out.length % PROFILE_COLORS.length],
-            isDefault: !!p.isDefault, serverId: p.serverId ? str(p.serverId) : null, dirty: !!p.dirty});
+            avatar: validAvatar(p.avatar), isDefault: !!p.isDefault, serverId: p.serverId ? str(p.serverId) : null, dirty: !!p.dirty});
         }
       }
       if (!out.length) out.push(this.defaultProfile());
@@ -1145,22 +1180,24 @@
       if (this.serverState === 'missing') return 'Os perfis já funcionam nesta TV. Para sincronizar os perfis entre TVs, falta aplicar a atualização 004 no banco Premium (aguardando aprovação). Nada foi apagado.';
       return '';
     },
-    create: function (name, color) {
+    create: function (name, color, avatar) {
       if (!Sync.isPremium()) return null;
       var l = this.list();
       if (l.length >= this.MAX) return null;
       var p = {id: uuid(), name: cleanText(name).slice(0, 30) || ('Perfil ' + (l.length + 1)),
-        color: color || PROFILE_COLORS[l.length % PROFILE_COLORS.length], isDefault: false, serverId: null, dirty: true};
+        color: color || PROFILE_COLORS[l.length % PROFILE_COLORS.length], avatar: validAvatar(avatar),
+        isDefault: false, serverId: null, dirty: true};
       l.push(p); this.save(l);
       this.refreshFromServer();
       return p;
     },
-    update: function (id, name, color) {
+    update: function (id, name, color, avatar) {
       var l = this.list(), found = null;
       for (var i = 0; i < l.length; i++) {
         if (l[i].id === id) {
           if (cleanText(name)) l[i].name = cleanText(name).slice(0, 30);
           if (color) l[i].color = color;
+          if (avatar !== undefined && avatar !== null) l[i].avatar = validAvatar(avatar);
           l[i].dirty = true; found = l[i];
         }
       }
@@ -1219,7 +1256,26 @@
     refreshFromServer: function () {
       var self = this;
       if (!Sync.active() || this.serverState === 'missing') return Promise.resolve(false);
-      return Sync.rest('GET', 'viewer_profiles?select=id,name,color,is_default,sort_order&order=sort_order.asc,created_at.asc').then(function (rows) {
+      // Migração 005 (coluna avatar) pode não existir ainda: tenta com
+      // avatar e, se o banco recusar a coluna, repete sem ela. O sync de
+      // perfis/favoritos/progresso não quebra; o ícone fica nesta TV até
+      // a migração ser aprovada e aplicada.
+      var base = 'viewer_profiles?select=id,name,color,is_default,sort_order';
+      var tail = '&order=sort_order.asc,created_at.asc';
+      var fetchRows = function () {
+        if (self.avatarState === 'missing') return Sync.rest('GET', base + tail);
+        return Sync.rest('GET', 'viewer_profiles?select=id,name,color,avatar,is_default,sort_order' + tail).then(function (rows) {
+          self.avatarState = 'ok';
+          return rows;
+        }, function (err) {
+          if (err && err.status === 400) {
+            self.avatarState = 'missing';
+            return Sync.rest('GET', base + tail);
+          }
+          throw err;
+        });
+      };
+      return fetchRows().then(function (rows) {
         self.serverState = 'ok';
         var l = self.list(), i, j;
         if (isArr(rows)) {
@@ -1230,11 +1286,14 @@
             if (local) {
               var wasDirty = local.dirty;
               local.serverId = r.id;
-              if (!wasDirty) { local.name = cleanText(r.name) || local.name; local.color = str(r.color) || local.color; }
+              if (!wasDirty) {
+                local.name = cleanText(r.name) || local.name; local.color = str(r.color) || local.color;
+                if (r.avatar !== undefined) local.avatar = validAvatar(r.avatar);
+              }
               local.isDefault = !!r.is_default || local.isDefault;
             } else if (l.length < self.MAX) {
               l.push({id: r.id, name: cleanText(r.name) || 'Perfil', color: str(r.color) || PROFILE_COLORS[l.length % PROFILE_COLORS.length],
-                isDefault: !!r.is_default, serverId: r.id, dirty: false});
+                avatar: validAvatar(r.avatar), isDefault: !!r.is_default, serverId: r.id, dirty: false});
             }
           }
         }
@@ -1252,10 +1311,26 @@
         if (p.serverId && !p.dirty) return;
         if (!p.serverId && p.id === 'principal') { p.serverId = uuid(); changed = true; }
         var body = {id: p.serverId || p.id, name: p.name, color: p.color, is_default: !!p.isDefault, sort_order: idx};
+        if (self.avatarState !== 'missing') body.avatar = validAvatar(p.avatar);
         chain = chain.then(function () {
-          return Sync.rest('POST', 'viewer_profiles?on_conflict=id', body, 'resolution=merge-duplicates,return=minimal').then(function () {
+          var post = function (b) {
+            return Sync.rest('POST', 'viewer_profiles?on_conflict=id', b, 'resolution=merge-duplicates,return=minimal');
+          };
+          return post(body).then(function () {
+            if (body.avatar !== undefined) self.avatarState = 'ok';
             p.serverId = body.id; p.dirty = false; changed = true;
-          }, function (err) { Log.warn('Falha ao salvar perfil na nuvem', err); });
+          }, function (err) {
+            // Sem a migração 005 a coluna avatar não existe: repete sem
+            // ela para o perfil continuar sincronizando normalmente.
+            if (err && err.status === 400 && body.avatar !== undefined) {
+              self.avatarState = 'missing';
+              var retry = {id: body.id, name: body.name, color: body.color, is_default: body.is_default, sort_order: body.sort_order};
+              return post(retry).then(function () {
+                p.serverId = body.id; p.dirty = false; changed = true;
+              }, function (err2) { Log.warn('Falha ao salvar perfil na nuvem', err2); });
+            }
+            Log.warn('Falha ao salvar perfil na nuvem', err);
+          });
         });
       });
       return chain.then(function () { if (changed) self.save(l); return true; });
@@ -2292,7 +2367,7 @@
         var p = ViewerProfiles.current();
         nav.classList.toggle('hidden', !Sync.isPremium() || Demo.active);
         var av = $('nav-profile-avatar');
-        if (av) { av.textContent = initials(p.name); av.style.background = p.color; }
+        if (av) paintAvatar(av, p);
         var lbl = $('nav-profile-lbl');
         if (lbl) lbl.textContent = p.name;
       }
@@ -2665,19 +2740,23 @@
     },
     // Fundo em duas camadas: a nova imagem só aparece depois de carregar e
     // decodificar; até lá a anterior fica, sem flash na posição errada.
-    setHeroBg: function (url) {
+    // poster=true: capa vertical na lateral direita (fallback quando o
+    // serviço não manda backdrop largo), sem esticar nem deformar.
+    setHeroBg: function (url, poster) {
       var bg = $('hero-bg'), next = $('hero-bg-next'), self = this;
-      if (!next) { bg.style.backgroundImage = url ? 'url("' + String(url).replace(/"/g, '%22') + '")' : 'none'; bg.className = ''; bg._url = url || ''; return; }
-      if (bg._url === (url || '')) return;
+      var cls = poster ? 'hero-poster' : '';
+      if (!next) { bg.style.backgroundImage = url ? 'url("' + String(url).replace(/"/g, '%22') + '")' : 'none'; bg.className = cls; bg._url = url || ''; bg._poster = !!poster; return; }
+      if (bg._url === (url || '') && !!bg._poster === !!poster) return;
       var token = ++this.heroBgToken;
       if (!url) {
-        bg._url = ''; bg.style.backgroundImage = 'none'; bg.className = '';
-        next.style.opacity = '0'; next._url = '';
+        bg._url = ''; bg._poster = false; bg.style.backgroundImage = 'none'; bg.className = '';
+        next.style.opacity = '0'; next._url = ''; next._poster = false; next.className = '';
         return;
       }
       var show = function () {
         if (token !== self.heroBgToken) return;
-        next.className = '';
+        next.className = cls;
+        next._poster = !!poster;
         next.style.backgroundImage = 'url("' + String(url).replace(/"/g, '%22') + '")';
         next._url = url;
         next.style.opacity = '1';
@@ -2686,6 +2765,7 @@
           bg.className = next.className;
           bg.style.backgroundImage = next.style.backgroundImage;
           bg._url = url;
+          bg._poster = !!poster;
           next.style.opacity = '0';
         }, 280);
       };
@@ -2704,7 +2784,7 @@
       $('hero-title').textContent = h.title || '';
       $('hero-meta').textContent = h.meta || '';
       $('hero-plot').textContent = h.plot || '';
-      this.setHeroBg(h.bg || '');
+      this.setHeroBg(h.bg || '', !!h.poster);
     },
     // Debounce: navegando rápido pelas setas, o destaque só troca quando o
     // foco para (~200 ms), sem trabalho de imagem/texto a cada tecla.
@@ -2727,7 +2807,8 @@
       if (this.heroKey === key) return;
       if (it.type === 'live') {
         this.heroKey = key;
-        this.setHero({kicker: r.title, title: it.name, meta: it.num ? 'Canal ' + it.num : '', plot: '', bg: null});
+        this.setHero({kicker: r.title, title: it.name, meta: it.num ? 'Canal ' + it.num : '', plot: '',
+          bg: it.img || null, poster: !!it.img});
         return;
       }
       this.heroKey = key;
@@ -2735,9 +2816,10 @@
       if (it.year) meta.push(it.year);
       if (it.genre) meta.push(it.genre);
       if (ratingText(it.rating)) meta.push(ratingText(it.rating));
-      // Sem pôster quadrado no hero: mantém o backdrop anterior (ou o
-      // gradiente neutro) até o backdrop largo chegar em loadHeroInfo.
-      this.setHero({kicker: r.title, title: it.name, meta: meta.join('   ·   '), plot: '', bg: $('hero-bg')._url || null});
+      // Sem flash: mantém a imagem anterior (ou o gradiente neutro) até o
+      // detalhe chegar em loadHeroInfo e a nova capa carregar/decodificar.
+      this.setHero({kicker: r.title, title: it.name, meta: meta.join('   ·   '), plot: '',
+        bg: $('hero-bg')._url || null, poster: !!$('hero-bg')._poster});
       var self = this;
       // Detalhes (sinopse, banner) só depois que o foco "para" no item.
       this.heroInfoTimer = setTimeout(function () { self.loadHeroInfo(it, key, r.title); }, 550);
@@ -2750,9 +2832,16 @@
         if (self.heroKey !== key) return;
         var inf = it.type === 'movie' ? parseMovie(d, it) : parseSeries(d, it);
         var meta = detailMeta(inf, it.type);
+        // Backdrop largo é o preferido; sem ele (comum em Continuar
+        // assistindo/Favoritos), a capa vertical entra na lateral direita.
+        var poster = inf.poster || it.img || '';
         self.setHero({kicker: kicker, title: inf.title, meta: meta.join('   ·   '), plot: inf.plot,
-          bg: inf.backdrop || null});
-      }, function (err) { if (err.code !== 'aborted') Log.warn('Destaque: falha ao buscar detalhes', err); });
+          bg: inf.backdrop || poster || null, poster: !inf.backdrop && !!poster});
+      }, function (err) {
+        if (err.code === 'aborted' || self.heroKey !== key) return;
+        Log.warn('Destaque: falha ao buscar detalhes', err);
+        if (it.img) self.setHero({kicker: kicker, title: it.name, meta: '', plot: '', bg: it.img, poster: true});
+      });
     },
 
     // ---------------------------------------------------------------- visão grade
@@ -4241,7 +4330,7 @@
   // PERFIS — tela "Quem está assistindo?" e gerenciamento (Premium)
   // =========================================================================
   var ProfileScreen = {
-    el: null, mode: 'choose', fromBoot: false, editingId: null, editColor: null,
+    el: null, mode: 'choose', fromBoot: false, editingId: null, editColor: null, editAvatar: '',
     init: function () {
       var self = this;
       this.el = $('screen-profiles');
@@ -4270,8 +4359,8 @@
       t.setAttribute('data-fid', 'profile-' + p.id);
       t.setAttribute('role', 'button');
       t.setAttribute('aria-label', 'Perfil ' + p.name);
-      var av = el('div', 'profile-avatar', initials(p.name));
-      av.style.background = p.color;
+      var av = el('div', 'profile-avatar');
+      paintAvatar(av, p);
       t.appendChild(av);
       t.appendChild(el('div', 'profile-name', p.name));
       t._action = action;
@@ -4292,7 +4381,7 @@
       var list = ViewerProfiles.list();
       list.forEach(function (p) {
         self.tile(row, p, function () {
-          if (manage) { self.editingId = p.id; self.editColor = p.color; self.mode = 'edit'; self.render(); return; }
+          if (manage) { self.editingId = p.id; self.editColor = p.color; self.editAvatar = p.avatar || ''; self.mode = 'edit'; self.render(); return; }
           if (!Sync.isPremium()) { Screens.replace('home'); return; }
           ViewerProfiles.switchTo(p.id);
           Toast.show('Perfil: ' + p.name);
@@ -4307,7 +4396,7 @@
         add.setAttribute('aria-label', 'Adicionar perfil');
         add.appendChild(el('div', 'profile-avatar add', '+'));
         add.appendChild(el('div', 'profile-name', 'Adicionar'));
-        add._action = function () { self.editingId = null; self.editColor = PROFILE_COLORS[list.length % PROFILE_COLORS.length]; self.mode = 'edit'; self.render(); };
+        add._action = function () { self.editingId = null; self.editColor = PROFILE_COLORS[list.length % PROFILE_COLORS.length]; self.editAvatar = ''; self.mode = 'edit'; self.render(); };
         row.appendChild(add);
       }
       c.appendChild(row);
@@ -4347,19 +4436,38 @@
         sw.setAttribute('data-fid', 'profile-color-' + i);
         sw.setAttribute('role', 'button');
         sw.setAttribute('aria-label', 'Cor ' + (i + 1));
-        sw._action = function () { self.editColor = color; self.renderEditKeep(name.value); };
+        sw._action = function () { self.editColor = color; self.renderEditKeep(name.value, 'profile-color-' + i); };
         colors.appendChild(sw);
       });
       form.appendChild(colors);
+      var avatars = el('div', 'profile-avatars');
+      var none = el('div', 'profile-avatar-opt focusable' + (!self.editAvatar ? ' selected' : ''), initials(name.value || (p ? p.name : 'P')));
+      none.style.background = self.editColor;
+      none.setAttribute('data-fid', 'profile-avatar-none');
+      none.setAttribute('role', 'button');
+      none.setAttribute('aria-label', 'Avatar com a inicial do nome');
+      none._action = function () { self.editAvatar = ''; self.renderEditKeep(name.value, 'profile-avatar-none'); };
+      avatars.appendChild(none);
+      PROFILE_AVATARS.forEach(function (a) {
+        var opt = el('div', 'profile-avatar-opt has-icon focusable' + (self.editAvatar === a.id ? ' selected' : ''));
+        opt.innerHTML = avatarSvg(a.id);
+        opt.style.background = self.editColor;
+        opt.setAttribute('data-fid', 'profile-avatar-' + a.id);
+        opt.setAttribute('role', 'button');
+        opt.setAttribute('aria-label', 'Avatar ' + a.label);
+        opt._action = function () { self.editAvatar = a.id; self.renderEditKeep(name.value, 'profile-avatar-' + a.id); };
+        avatars.appendChild(opt);
+      });
+      form.appendChild(avatars);
       var btns = el('div', 's-btns');
       var save = el('div', 'btn btn-primary focusable', 'Salvar');
       save.setAttribute('data-fid', 'profile-save');
       save._action = function () {
         var nm = cleanText(name.value).slice(0, 30);
         if (!nm) { Toast.show('Dê um nome ao perfil.'); Focus.set(name); return; }
-        if (p) { ViewerProfiles.update(p.id, nm, self.editColor); Toast.show('Perfil atualizado'); }
+        if (p) { ViewerProfiles.update(p.id, nm, self.editColor, self.editAvatar); Toast.show('Perfil atualizado'); }
         else {
-          var created = ViewerProfiles.create(nm, self.editColor);
+          var created = ViewerProfiles.create(nm, self.editColor, self.editAvatar);
           if (!created) { Toast.show('Limite de 3 perfis por conta Premium.'); return; }
           Toast.show('Perfil criado: ' + created.name);
         }
@@ -4387,9 +4495,12 @@
       form.appendChild(btns);
       c.appendChild(form);
       name._onDone = function () { Focus.set(save); };
-      Focus.set(name);
+      var keep = this._editFocusFid ? this.el.querySelector('[data-fid="' + this._editFocusFid + '"]') : null;
+      this._editFocusFid = null;
+      if (!(keep && Focus.set(keep))) Focus.set(name);
     },
-    renderEditKeep: function (value) {
+    renderEditKeep: function (value, fid) {
+      this._editFocusFid = fid || null;
       this.render();
       var name = $('profile-name-input');
       if (name) name.value = value;
