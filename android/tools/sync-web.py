@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Copia a base web (app/) para os assets do Android aplicando a camada
+Android: viewport responsivo + android.css/android.js. A pasta app/ original
+(LG/webOS) nunca é alterada."""
+import pathlib
+import shutil
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]          # raiz do repo
+SRC = ROOT / "app"
+OVERLAY = ROOT / "android" / "web-overlay"
+DST = ROOT / "android" / "app" / "src" / "main" / "assets" / "www"
+
+
+def main() -> int:
+    if DST.exists():
+        shutil.rmtree(DST)
+    DST.mkdir(parents=True)
+    (DST / "assets").mkdir()
+
+    for name in ("styles.css", "app.js"):
+        shutil.copy2(SRC / name, DST / name)
+    for f in (SRC / "assets").iterdir():
+        if f.is_file():
+            shutil.copy2(f, DST / "assets" / f.name)
+    for name in ("android.css", "android.js"):
+        shutil.copy2(OVERLAY / name, DST / name)
+
+    html = (SRC / "index.html").read_text(encoding="utf-8")
+    old_viewport = '<meta name="viewport" content="width=1920, height=1080, initial-scale=1">'
+    new_viewport = ('<meta name="viewport" content="width=device-width, initial-scale=1, '
+                    'maximum-scale=1, user-scalable=no, viewport-fit=cover">')
+    if old_viewport not in html:
+        print("ERRO: viewport original não encontrado em app/index.html", file=sys.stderr)
+        return 1
+    html = html.replace(old_viewport, new_viewport)
+    html = html.replace(
+        '<link rel="stylesheet" href="styles.css">',
+        '<link rel="stylesheet" href="styles.css">\n<link rel="stylesheet" href="android.css">')
+    html = html.replace(
+        '<script src="app.js"></script>',
+        '<script src="android.js"></script>\n<script src="app.js"></script>')
+    (DST / "index.html").write_text(html, encoding="utf-8")
+    print(f"www sincronizado em {DST}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

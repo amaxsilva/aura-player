@@ -1,0 +1,9 @@
+# Saídas de build e arquivos gerados — nunca versionar
+build/
+*.apk
+*.aab
+debug.keystore
+*.keystore
+*.jks
+# Base web copiada para os assets pelo tools/sync-web.py (fonte é ../app)
+app/src/main/assets/www/
