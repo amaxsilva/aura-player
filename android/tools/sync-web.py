@@ -1,7 +1,21 @@
 #!/usr/bin/env python3
 """Copia a base web (app/) para os assets do Android aplicando a camada
 Android: viewport responsivo + android.css/android.js. A pasta app/ original
-(LG/webOS) nunca é alterada."""
+(LG/webOS) nunca é alterada.
+
+Dois ajustes são aplicados SÓ na cópia Android do app.js (com asserção de
+que o trecho original existe exatamente uma vez; se a base mudar, o build
+para em vez de gerar um APK silenciosamente quebrado):
+
+1. applyScale vira escala 1: o Android usa layout fluido em 100% da
+   viewport, sem o palco 1920x1080 escalado da TV. Sem isso, o
+   ensureVisible da base dividia a rolagem pela escala da TV (~0,2 no
+   celular) e rolava menus/categorias ~5x além do ponto — era o que
+   "quebrava" os menus superior/inferior ao voltar.
+2. Expõe window.__AuraApp (Screens/Home/Player/Modal/Focus/Sync/...) para
+   a camada Android implementar a máquina de estados do botão Voltar e
+   para os testes E2E dirigirem o app sem aparelho.
+"""
 import pathlib
 import shutil
 import sys
@@ -11,6 +25,20 @@ SRC = ROOT / "app"
 OVERLAY = ROOT / "android" / "web-overlay"
 DST = ROOT / "android" / "app" / "src" / "main" / "assets" / "www"
 
+PATCHES = [
+    (
+        "    var s = Math.min(w / 1920, h / 1080);",
+        "    var s = 1; // Android: layout fluido, sem palco escalado (ver sync-web.py)",
+    ),
+    (
+        "  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);",
+        "  window.__AuraApp = {Screens: Screens, Home: Home, Detail: Detail, Player: Player,\n"
+        "    Settings: Settings, ProfileScreen: ProfileScreen, Modal: Modal, Focus: Focus,\n"
+        "    Store: Store, Sync: Sync, Demo: Demo, askExit: askExit, handleKey: handleKey};\n"
+        "  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);",
+    ),
+]
+
 
 def main() -> int:
     if DST.exists():
@@ -18,8 +46,15 @@ def main() -> int:
     DST.mkdir(parents=True)
     (DST / "assets").mkdir()
 
-    for name in ("styles.css", "app.js"):
-        shutil.copy2(SRC / name, DST / name)
+    shutil.copy2(SRC / "styles.css", DST / "styles.css")
+    js = (SRC / "app.js").read_text(encoding="utf-8")
+    for old, new in PATCHES:
+        if js.count(old) != 1:
+            print(f"ERRO: trecho p/ patch Android não encontrado 1x: {old[:60]}...", file=sys.stderr)
+            return 1
+        js = js.replace(old, new)
+    (DST / "app.js").write_text(js, encoding="utf-8")
+
     for f in (SRC / "assets").iterdir():
         if f.is_file():
             shutil.copy2(f, DST / "assets" / f.name)

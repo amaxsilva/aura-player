@@ -569,3 +569,122 @@ body.and-portrait:not(.and-wide) .nav-bottom .nav-item { flex: 1; }
 body.and-portrait.and-wide { --hero-h: clamp(240px, 38vh, 430px); }
 body.and-portrait.and-short #hero-plot { display: none; }
 body.and-portrait.and-short #hero-title { font-size: clamp(24px, 5.6vw, 42px); }
+
+/* =====================================================================
+   v4 — menu mobile primário + "Mais", estados coerentes, player nativo.
+   O menu inferior NÃO espreme 7 itens: Início/Filmes/Séries/TV ao vivo/
+   Mais cabem sem corte em qualquer largura estreita; Buscar, Favoritos,
+   Perfis e Configurações ficam na folha "Mais". Largo/TV: trilho lateral
+   com todos os itens (regras acima).
+   ===================================================================== */
+#nav-more { display: none; }
+.and-more-dot {
+  display: none; position: absolute; top: 6px; right: calc(50% - 16px);
+  width: 8px; height: 8px; border-radius: 50%; background: #3ee0c5;
+}
+#nav-more.active .and-more-dot { display: block; }
+
+body.and-portrait:not(.and-wide) #sidebar,
+body.and-portrait:not(.and-wide) #sidebar.expanded {
+  display: grid; grid-template-columns: repeat(5, 1fr);
+  height: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+body.and-portrait:not(.and-wide) .nav-items,
+body.and-portrait:not(.and-wide) .nav-bottom { display: contents; }
+body.and-portrait:not(.and-wide) .nav-item {
+  flex: none; min-width: 0; margin: 5px 2px; padding: 2px 0 4px;
+  border-radius: 14px; overflow: hidden;
+}
+body.and-portrait:not(.and-wide) .nav-item[data-section="search"],
+body.and-portrait:not(.and-wide) .nav-item[data-section="fav"],
+body.and-portrait:not(.and-wide) .nav-item[data-section="profiles"],
+body.and-portrait:not(.and-wide) .nav-item[data-section="settings"] { display: none; }
+body.and-portrait:not(.and-wide) #nav-more { display: block; }
+body.and-portrait:not(.and-wide) .nav-item svg { width: 24px; height: 24px; margin-top: 6px; }
+body.and-portrait:not(.and-wide) .nav-item .lbl {
+  font-size: 10.5px; line-height: 1.1; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; padding: 0 1px;
+}
+body.and-portrait:not(.and-wide) #home-main {
+  height: calc(100% - var(--nav-h) - env(safe-area-inset-bottom, 0px));
+}
+
+/* Estado ativo/foco no toque: ativo = tinta teal; foco = contorno.
+   (O branco cheio é linguagem de D-pad/TV e confundia o toque.) */
+body.and-portrait .nav-item.active { background: rgba(62,224,197,0.16); color: #3ee0c5; }
+body.and-portrait .nav-item.active:after { display: none; }
+body.and-portrait .nav-item.focused {
+  background: rgba(62,224,197,0.16); color: #3ee0c5;
+  box-shadow: inset 0 0 0 2px rgba(62,224,197,0.65);
+}
+body.and-portrait .cat-item.selected,
+body.and-portrait .top-categories .cat-item.selected {
+  background: #3ee0c5; color: #06110f; box-shadow: none;
+}
+body.and-portrait .cat-item.selected .cat-count { color: #0a4f43; }
+body.and-portrait .cat-item.focused,
+body.and-portrait .top-categories .cat-item.focused {
+  background: rgba(62,224,197,0.22); color: #fff;
+  box-shadow: inset 0 0 0 2px #3ee0c5;
+}
+body.and-portrait .cat-item.selected.focused { background: #3ee0c5; color: #06110f; }
+body.and-portrait .home-chip.focused,
+body.and-portrait .tab.focused {
+  background: rgba(62,224,197,0.22); color: #fff;
+  box-shadow: inset 0 0 0 2px #3ee0c5;
+}
+body.and-portrait .ep.focused { background: rgba(62,224,197,0.12); }
+body.and-portrait .ep.focused .ep-title, body.and-portrait .ep.focused .ep-num { color: #fff; }
+body.and-portrait .ep.focused .ep-meta, body.and-portrait .ep.focused .ep-plot { color: #9aa3b8; }
+
+/* Folha "Mais" */
+#and-more-sheet { position: fixed; left: 0; top: 0; width: 100%; height: 100%; z-index: 90; }
+#and-more-sheet.hidden { display: none; }
+.and-sheet-backdrop { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.55); }
+.and-sheet-panel {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  background: #111623; border-radius: 24px 24px 0 0;
+  padding: 18px 20px calc(18px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -18px 50px rgba(0,0,0,0.65);
+}
+.and-sheet-title { font-size: 20px; font-weight: 800; color: #fff; margin: 2px 4px 12px; }
+.and-sheet-btn {
+  display: block; padding: 14px 16px; margin-bottom: 8px; border-radius: 16px;
+  background: rgba(255,255,255,0.055); cursor: pointer; min-height: 56px;
+}
+.and-sheet-btn:active { background: rgba(62,224,197,0.20); }
+.and-sheet-label { display: block; font-size: 17px; font-weight: 700; color: #fff; }
+.and-sheet-sub { display: block; font-size: 13px; color: #9aa3b8; margin-top: 2px; }
+
+/* Aviso favoritos locais vs sincronizados */
+#and-fav-hint {
+  position: absolute; left: var(--pad); right: var(--pad); bottom: 12px; z-index: 30;
+  background: rgba(17,22,35,0.94); border: 1px solid rgba(62,224,197,0.35);
+  color: #dce4f4; font-size: 13.5px; line-height: 1.4;
+  padding: 12px 16px; border-radius: 16px; pointer-events: none;
+}
+#and-fav-hint.hidden { display: none; }
+
+/* Player nativo atrás do WebView transparente: <video> some, OSD fica. */
+body.and-native-player #video { display: none; }
+body.and-native-player #screen-player { background: transparent; }
+body.and-native-player #app { background: transparent; }
+body.and-native-player .screen { background: transparent; }
+body.and-native-player #screen-login,
+body.and-native-player #screen-home,
+body.and-native-player #screen-detail,
+body.and-native-player #screen-profiles,
+body.and-native-player #screen-settings,
+body.and-native-player #screen-privacy { background: #07090e; }
+
+/* Cabeçalho da grade portrait mais compacto, sem título duplicado */
+body.and-portrait { --cat-h: clamp(138px, 18.5vh, 168px); }
+body.and-portrait #grid-selected { display: none; }
+body.and-portrait .grid-head,
+body.and-portrait .top-categories .grid-head { height: 48px; }
+body.and-portrait #grid,
+body.and-portrait .top-categories #grid {
+  top: 64px; height: calc(100% - 74px); height: calc(100% - 74px / var(--card-zoom));
+}
+body.and-portrait .grid-epg { top: 34px; }

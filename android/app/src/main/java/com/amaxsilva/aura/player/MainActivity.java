@@ -6,12 +6,16 @@ import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
-import android.view.InputDevice;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -22,28 +26,62 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.Tracks;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.ui.CaptionStyleCompat;
+import androidx.media3.ui.PlayerView;
+import androidx.media3.ui.SubtitleView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
 /**
  * Aura Player para Android TV, celular e tablet.
  *
  * A interface é a mesma base web da versão LG/webOS (pasta app/ do
  * repositório), empacotada em assets/www pelo script de build, com uma
- * camada responsiva Android (android/web-overlay). Esta Activity cuida de:
- * WebView em tela cheia imersiva, localStorage, autoplay de vídeo, HTTP do
- * servidor do próprio usuário, botão Voltar e teclas do controle remoto
- * (D-pad, mídia, canal, números) traduzidas para os códigos que o app web
- * já entende.
+ * camada responsiva Android (android/web-overlay). O vídeo, porém, NÃO é
+ * o <video> do WebView (que recusava TS/MKV e vários codecs): é o player
+ * nativo Media3/ExoPlayer atrás do WebView transparente, controlado pela
+ * ponte window.AuraAndroid e reportando estado/eventos ao JavaScript, que
+ * mantém OSD, progresso, próximo episódio e zapping da base web.
  */
+@UnstableApi
 public class MainActivity extends Activity {
 
     private WebView webView;
     private FrameLayout root;
-    private View customView;
-    private WebChromeClient.CustomViewCallback customViewCallback;
+    private PlayerView playerView;
+    private ExoPlayer player;
+    private DefaultTrackSelector trackSelector;
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private volatile boolean inputFocused = false;
     private boolean isTvDevice = false;
     private volatile boolean jsPlayerActive = false;
+    private String currentUrl = null;
+    private boolean wantPlay = false;
+    private boolean sentMeta = false;
+    private boolean sentCanPlay = false;
+    private float subtitleScale = 1f;
+    private boolean subtitleBg = true;
 
-    /** Ponte mínima exposta ao JavaScript como window.AuraAndroid. */
+    /** Ponte exposta ao JavaScript como window.AuraAndroid. */
     public class Bridge {
         @JavascriptInterface
         public void exit() {
@@ -67,7 +105,84 @@ public class MainActivity extends Activity {
         public void setPlayerActive(final boolean active) {
             jsPlayerActive = active;
             runOnUiThread(new Runnable() {
-                @Override public void run() { applyOrientationAndSystemUi(); }
+                @Override public void run() {
+                    if (playerView != null) {
+                        playerView.setVisibility(active ? View.VISIBLE : View.GONE);
+                    }
+                    applyOrientationAndSystemUi();
+                }
+            });
+        }
+
+        // ---- player nativo (Media3) ----
+        @JavascriptInterface
+        public void playerLoad(final String url) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { loadMedia(url); }
+            });
+        }
+
+        @JavascriptInterface
+        public void playerPlay() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    wantPlay = true;
+                    if (player != null) player.play();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void playerPause() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    wantPlay = false;
+                    if (player != null) player.pause();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void playerSeek(final double seconds) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (player != null && seconds >= 0) {
+                        player.seekTo((long) (seconds * 1000));
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void playerStop() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { stopMedia(); }
+            });
+        }
+
+        @JavascriptInterface
+        public void playerSelectAudio(final int index) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { selectTrack(C.TRACK_TYPE_AUDIO, index); }
+            });
+        }
+
+        @JavascriptInterface
+        public void playerSelectSubtitle(final int index) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { selectTrack(C.TRACK_TYPE_TEXT, index); }
+            });
+        }
+
+        @JavascriptInterface
+        public void playerSetSubtitleStyle(final String size, final boolean bg) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    subtitleScale = "pequena".equals(size) ? 0.72f
+                            : "grande".equals(size) ? 1.45f : 1f;
+                    subtitleBg = bg;
+                    applySubtitleStyle();
+                }
             });
         }
     }
@@ -76,7 +191,6 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         isTvDevice = detectTvDevice();
-        // Decide antes de desenhar: TV nasce landscape, celular/tablet portrait.
         applyOrientationAndSystemUi();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setBackgroundDrawableResource(android.R.color.black);
@@ -84,72 +198,54 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
 
+        // Player nativo atrás; o WebView transparente desenha OSD/menus.
+        playerView = new PlayerView(this);
+        playerView.setUseController(false);
+        playerView.setBackgroundColor(Color.BLACK);
+        playerView.setVisibility(View.GONE);
+        root.addView(playerView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#07090e"));
+        webView.setBackgroundColor(Color.TRANSPARENT);
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
 
+        initPlayer();
+
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);          // localStorage (credenciais só no aparelho, favoritos, progresso)
+        s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
-        s.setMediaPlaybackRequiresUserGesture(false); // autoplay como na TV
+        s.setMediaPlaybackRequiresUserGesture(false);
         s.setLoadWithOverviewMode(false);
-        s.setUseWideViewPort(false);           // viewport = largura real do aparelho (responsivo)
+        s.setUseWideViewPort(false);
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
         s.setDisplayZoomControls(false);
         s.setAllowFileAccess(true);
         s.setAllowContentAccess(true);
-        // O servidor é do próprio usuário e muitas vezes só oferece HTTP.
-        // O app já avisa na tela de login quando a URL é HTTP sem criptografia.
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setUserAgentString(s.getUserAgentString() + " AuraPlayerAndroid/2.0.1");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                // Tudo fica dentro do app; links externos não abrem navegador.
                 return false;
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                // Erros de rede do catálogo/stream são tratados pela interface web.
+                // Erros de catálogo são tratados pela interface web.
             }
         });
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onConsoleMessage(ConsoleMessage msg) {
                 return true;
-            }
-
-            @Override
-            public void onShowCustomView(View view, CustomViewCallback callback) {
-                if (customView != null) {
-                    callback.onCustomViewHidden();
-                    return;
-                }
-                customView = view;
-                customViewCallback = callback;
-                root.addView(customView, new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.MATCH_PARENT));
-                webView.setVisibility(View.GONE);
-                applyOrientationAndSystemUi();
-            }
-
-            @Override
-            public void onHideCustomView() {
-                if (customView == null) return;
-                root.removeView(customView);
-                customView = null;
-                webView.setVisibility(View.VISIBLE);
-                if (customViewCallback != null) customViewCallback.onCustomViewHidden();
-                customViewCallback = null;
-                applyOrientationAndSystemUi();
             }
         });
 
@@ -162,11 +258,268 @@ public class MainActivity extends Activity {
         applyOrientationAndSystemUi();
     }
 
+    // =====================================================================
+    // Media3/ExoPlayer
+    // =====================================================================
+    private void initPlayer() {
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+                .setUserAgent("AuraPlayerAndroid/2.0.1")
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15000)
+                .setReadTimeoutMs(30000);
+        DefaultMediaSourceFactory sources = new DefaultMediaSourceFactory(this)
+                .setDataSourceFactory(http);
+        DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+        trackSelector = new DefaultTrackSelector(this);
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(15000, 60000, 2500, 5000)
+                .build();
+        player = new ExoPlayer.Builder(this, renderers)
+                .setMediaSourceFactory(sources)
+                .setTrackSelector(trackSelector)
+                .setLoadControl(loadControl)
+                .build();
+        playerView.setPlayer(player);
+        applySubtitleStyle();
+        player.addListener(new Player.Listener() {
+            @Override
+            public void onPlaybackStateChanged(int state) {
+                if (state == Player.STATE_READY) {
+                    if (!sentMeta) { sentMeta = true; emit("loadedmetadata"); }
+                    if (!sentCanPlay) { sentCanPlay = true; emit("canplay"); }
+                    emitTracks();
+                } else if (state == Player.STATE_BUFFERING) {
+                    emit("waiting");
+                } else if (state == Player.STATE_ENDED) {
+                    emit("ended");
+                }
+                emitState(null);
+            }
+
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                emit(isPlaying ? "playing" : "pause");
+                emitState(null);
+            }
+
+            @Override
+            public void onPositionDiscontinuity(Player.PositionInfo oldPos,
+                                                Player.PositionInfo newPos, int reason) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) emit("seeked");
+                emitState(null);
+            }
+
+            @Override
+            public void onTracksChanged(Tracks tracks) {
+                emitTracks();
+            }
+
+            @Override
+            public void onPlayerError(PlaybackException error) {
+                emitState(error);
+                emit("error");
+            }
+        });
+        handler.post(progressTick);
+    }
+
+    private final Runnable progressTick = new Runnable() {
+        @Override
+        public void run() {
+            if (player != null && currentUrl != null) {
+                emitState(null);
+                if (player.isPlaying()) emit("timeupdate");
+            }
+            handler.postDelayed(this, 500);
+        }
+    };
+
     /**
-     * TV de verdade ou TV Box: UiMode television, Leanback ou feature de TV.
-     * Heurística segura p/ TV Box sem Leanback: sem touchscreen E com D-pad
-     * (celular comum tem touchscreen, então nunca cai aqui).
+     * Detecta o formato pela extensão do caminho (ignorando query): Xtream
+     * entrega live em .m3u8/.ts e VOD em .mp4/.mkv/.avi etc. Sem extensão
+     * conhecida, deixa o Media3 farejar o conteúdo (progressivo/HLS/DASH).
      */
+    static String mimeForUrl(String url) {
+        if (url == null) return null;
+        String path = url;
+        int q = path.indexOf('?');
+        if (q >= 0) path = path.substring(0, q);
+        int h = path.indexOf('#');
+        if (h >= 0) path = path.substring(0, h);
+        String p = path.toLowerCase(Locale.US);
+        if (p.endsWith(".m3u8")) return MimeTypes.APPLICATION_M3U8;
+        if (p.endsWith(".mpd")) return MimeTypes.APPLICATION_MPD;
+        if (p.endsWith(".ts") || p.endsWith(".m2ts") || p.endsWith(".mts")) return MimeTypes.VIDEO_MP2T;
+        if (p.endsWith(".mkv")) return MimeTypes.VIDEO_MATROSKA;
+        if (p.endsWith(".mp4") || p.endsWith(".m4v") || p.endsWith(".mov")) return MimeTypes.VIDEO_MP4;
+        if (p.endsWith(".webm")) return MimeTypes.VIDEO_WEBM;
+        if (p.endsWith(".mp3")) return MimeTypes.AUDIO_MPEG;
+        if (p.endsWith(".aac")) return MimeTypes.AUDIO_AAC;
+        return null;
+    }
+
+    private void loadMedia(String url) {
+        if (player == null || url == null || url.length() == 0) return;
+        currentUrl = url;
+        sentMeta = false;
+        sentCanPlay = false;
+        MediaItem.Builder b = new MediaItem.Builder().setUri(Uri.parse(url));
+        String mime = mimeForUrl(url);
+        if (mime != null) b.setMimeType(mime);
+        // Live Xtream costuma ser contínuo; o Media3 trata janela ao vivo.
+        player.setMediaItem(b.build());
+        player.prepare();
+        player.setPlayWhenReady(wantPlay);
+        if (playerView != null) playerView.setVisibility(View.VISIBLE);
+        emitState(null);
+    }
+
+    private void stopMedia() {
+        currentUrl = null;
+        wantPlay = false;
+        if (player != null) {
+            player.stop();
+            player.clearMediaItems();
+        }
+        if (playerView != null && !jsPlayerActive) playerView.setVisibility(View.GONE);
+    }
+
+    private void selectTrack(int type, int index) {
+        if (player == null || trackSelector == null) return;
+        DefaultTrackSelector.Parameters.Builder b = trackSelector.buildUponParameters();
+        if (index < 0) {
+            b.setTrackTypeDisabled(type, true);
+            b.clearOverridesOfType(type);
+        } else {
+            List<Tracks.Group> groups = groupsOfType(type);
+            int seen = -1;
+            for (Tracks.Group g : groups) {
+                for (int i = 0; i < g.length; i++) {
+                    seen++;
+                    if (seen == index && g.isTrackSupported(i)) {
+                        b.setTrackTypeDisabled(type, false);
+                        b.setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), i));
+                        trackSelector.setParameters(b.build());
+                        emitTracks();
+                        return;
+                    }
+                }
+            }
+            return;
+        }
+        trackSelector.setParameters(b.build());
+        emitTracks();
+    }
+
+    private List<Tracks.Group> groupsOfType(int type) {
+        List<Tracks.Group> out = new ArrayList<>();
+        if (player == null) return out;
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+            if (g.getType() == type) out.add(g);
+        }
+        return out;
+    }
+
+    private void applySubtitleStyle() {
+        if (playerView == null) return;
+        SubtitleView sv = playerView.getSubtitleView();
+        if (sv == null) return;
+        sv.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * subtitleScale);
+        sv.setStyle(new CaptionStyleCompat(
+                Color.WHITE,
+                subtitleBg ? Color.argb(191, 0, 0, 0) : Color.TRANSPARENT,
+                Color.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                Color.BLACK,
+                null));
+    }
+
+    // ---- eventos para o JavaScript (sem URL/credenciais no payload) ----
+    private void emit(String type) {
+        JSONObject o = stateJson();
+        try { o.put("type", type); } catch (Exception ignored) { }
+        dispatch(o);
+    }
+
+    private void emitState(PlaybackException error) {
+        JSONObject o = stateJson();
+        try {
+            o.put("type", "state");
+            if (error != null) {
+                o.put("errorCode", mapErrorCode(error.errorCode));
+                o.put("errorName", error.getErrorCodeName());
+            }
+        } catch (Exception ignored) { }
+        dispatch(o);
+    }
+
+    private JSONObject stateJson() {
+        JSONObject o = new JSONObject();
+        try {
+            long pos = player != null ? Math.max(0, player.getCurrentPosition()) : 0;
+            long dur = player != null ? player.getDuration() : C.TIME_UNSET;
+            long buf = player != null ? Math.max(0, player.getBufferedPosition()) : 0;
+            o.put("position", pos / 1000.0);
+            o.put("duration", dur == C.TIME_UNSET || dur < 0 ? JSONObject.NULL : dur / 1000.0);
+            o.put("buffered", buf / 1000.0);
+            o.put("paused", player == null || !player.isPlaying());
+            o.put("seeking", false);
+            o.put("ended", player != null && player.getPlaybackState() == Player.STATE_ENDED);
+            o.put("live", player != null && player.isCurrentMediaItemLive());
+        } catch (Exception ignored) { }
+        return o;
+    }
+
+    /** Mapeia para os códigos MediaError que a base web já trata (2 rede, 3 decode, 4 formato/fonte). */
+    static int mapErrorCode(int c) {
+        if (c >= 2000 && c < 3000) return 2;                 // IO / rede / HTTP
+        if (c >= 4000 && c < 5000) return 3;                 // decoder / renderer
+        return 4;                                            // parsing / fonte / formato
+    }
+
+    private void emitTracks() {
+        if (player == null) return;
+        try {
+            JSONObject o = stateJson();
+            o.put("type", "tracks");
+            o.put("audio", tracksJson(C.TRACK_TYPE_AUDIO));
+            o.put("subtitles", tracksJson(C.TRACK_TYPE_TEXT));
+            dispatch(o);
+        } catch (Exception ignored) { }
+    }
+
+    private JSONArray tracksJson(int type) throws Exception {
+        JSONArray arr = new JSONArray();
+        for (Tracks.Group g : groupsOfType(type)) {
+            for (int i = 0; i < g.length; i++) {
+                JSONObject t = new JSONObject();
+                String label = g.getTrackFormat(i).label;
+                String lang = g.getTrackFormat(i).language;
+                t.put("label", label != null ? label : "");
+                t.put("language", lang != null ? lang : "");
+                t.put("selected", g.isTrackSelected(i));
+                t.put("supported", g.isTrackSupported(i));
+                arr.put(t);
+            }
+        }
+        return arr;
+    }
+
+    private void dispatch(final JSONObject o) {
+        if (webView == null) return;
+        final String js = "window.__AuraNativePlayerEvent && window.__AuraNativePlayerEvent("
+                + o.toString() + ");";
+        handler.post(new Runnable() {
+            @Override public void run() {
+                if (webView != null) webView.evaluateJavascript(js, null);
+            }
+        });
+    }
+
+    // =====================================================================
+    // Aparelho / orientação / sistema
+    // =====================================================================
     private boolean detectTvDevice() {
         PackageManager pm = getPackageManager();
         UiModeManager ui = (UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
@@ -187,24 +540,14 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    private boolean playerActive() {
-        return jsPlayerActive || customView != null;
-    }
-
-    /**
-     * Regra de orientação: TV/TV Box sempre landscape; celular/tablet
-     * portrait na navegação/login e landscape só com o player ativo.
-     * configChanges no manifesto evita recriar a Activity/WebView na rotação.
-     */
     private void applyOrientationAndSystemUi() {
-        boolean landscape = isTvDevice || playerActive();
+        boolean landscape = isTvDevice || jsPlayerActive;
         setRequestedOrientation(landscape
                 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
         if (landscape) {
             applyImmersive();
         } else {
-            // Portrait: barras do sistema visíveis p/ teclado/login confortáveis.
             getWindow().getDecorView().setSystemUiVisibility(
                     View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
         }
@@ -229,6 +572,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (player != null && player.isPlaying()) player.pause();
         if (webView != null) webView.onPause();
         super.onPause();
     }
@@ -242,6 +586,11 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        handler.removeCallbacks(progressTick);
+        if (player != null) {
+            player.release();
+            player = null;
+        }
         if (webView != null) {
             root.removeView(webView);
             webView.destroy();
@@ -250,7 +599,6 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    /** Envia um keydown sintético com o keyCode que o app web espera. */
     private void sendJsKey(int jsKeyCode) {
         if (webView == null) return;
         String js = "(function(){var e=new KeyboardEvent('keydown',{key:'',bubbles:true,cancelable:true});"
@@ -260,13 +608,19 @@ public class MainActivity extends Activity {
         webView.evaluateJavascript(js, null);
     }
 
-    /**
-     * Traduz teclas Android (controle remoto / D-pad / mídia) para os códigos
-     * usados pela base web (setas 37-40, Enter 13, Voltar via Escape 27,
-     * mídia 415/19/179/413/417/412, canal 33/34, números 48-57, vermelho 403).
-     * Com um campo de texto focado, só o Voltar é interceptado, para o teclado
-     * virtual e a digitação funcionarem normalmente no celular/tablet.
-     */
+    private void hideKeyboardAndBlur() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null && webView != null) {
+            imm.hideSoftInputFromWindow(webView.getWindowToken(), 0);
+        }
+        if (webView != null) {
+            webView.evaluateJavascript(
+                    "if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();",
+                    null);
+        }
+        inputFocused = false;
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event.getAction() != KeyEvent.ACTION_DOWN) {
@@ -275,17 +629,12 @@ public class MainActivity extends Activity {
         int code = event.getKeyCode();
 
         if (code == KeyEvent.KEYCODE_BACK) {
-            if (customView != null) {
-                // Sai do vídeo em tela cheia do WebView antes de voltar no app.
-                root.removeView(customView);
-                customView = null;
-                webView.setVisibility(View.VISIBLE);
-                if (customViewCallback != null) customViewCallback.onCustomViewHidden();
-                customViewCallback = null;
-                applyOrientationAndSystemUi();
+            // Com teclado aberto, o primeiro Voltar só fecha o teclado.
+            if (inputFocused) {
+                hideKeyboardAndBlur();
                 return true;
             }
-            sendJsKey(27); // Escape = Voltar no app (fecha player/modal, pergunta sair na raiz)
+            sendJsKey(27); // Escape: máquina de estados do Voltar no JS Android
             return true;
         }
 
@@ -304,8 +653,8 @@ public class MainActivity extends Activity {
             case KeyEvent.KEYCODE_NUMPAD_ENTER: js = 13; break;
             case KeyEvent.KEYCODE_MEDIA_PLAY: js = 415; break;
             case KeyEvent.KEYCODE_MEDIA_PAUSE: js = 19; break;
-            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-            case KeyEvent.KEYCODE_MEDIA_STOP: js = (code == KeyEvent.KEYCODE_MEDIA_STOP) ? 413 : 179; break;
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: js = 179; break;
+            case KeyEvent.KEYCODE_MEDIA_STOP: js = 413; break;
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
             case KeyEvent.KEYCODE_MEDIA_NEXT: js = 417; break;
             case KeyEvent.KEYCODE_MEDIA_REWIND:

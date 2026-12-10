@@ -1,0 +1,53 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.amaxsilva.aura.player'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.amaxsilva.aura.player'
+        minSdk 21
+        targetSdk 34
+        versionCode 201
+        versionName '2.0.1'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    buildTypes {
+        debug {
+            // APK de teste instalável (assinatura debug padrão do Gradle).
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            // Release de loja exige chave própria + AAB (ver README-ANDROID.md).
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    packaging {
+        resources {
+            excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE', 'META-INF/LICENSE.txt',
+                         'META-INF/NOTICE', 'META-INF/NOTICE.txt']
+        }
+    }
+}
+
+dependencies {
+    // Player nativo: HLS, DASH, MPEG-TS puro e progressivos (MP4/MKV/WebM)
+    // com os codecs do aparelho. O WebView cuida só da interface/OSD.
+    implementation 'androidx.media3:media3-exoplayer:1.4.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.4.1'
+    implementation 'androidx.media3:media3-exoplayer-dash:1.4.1'
+    implementation 'androidx.media3:media3-ui:1.4.1'
+
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.1.5'
+    androidTestImplementation 'androidx.test:runner:1.5.2'
+}

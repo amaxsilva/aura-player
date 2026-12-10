@@ -1,0 +1,6 @@
+// Aura Player Android — build com Gradle + Android Gradle Plugin.
+// A interface é a base web canônica (../app) sincronizada para os assets;
+// o player de vídeo é nativo (Media3/ExoPlayer), ver README-ANDROID.md.
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}

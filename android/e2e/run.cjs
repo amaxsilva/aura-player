@@ -1,0 +1,940 @@
+'use strict';
+/* Harness E2E do Aura Player Android (sem aparelho):
+   mock Xtream local + assets www sincronizados + stub da ponte nativa
+   (window.AuraAndroid / __AuraNativePlayerEvent) + playwright-core com o
+   chrome-headless-shell já presente em ~/workspace/android-toolchain/qa.
+   Cada fluxo tem assertions; falha de fluxo NÃO para os demais.
+   Exit 0 = tudo passou; 1 = algum fluxo falhou; 2 = erro de setup do harness.
+   Variáveis: E2E_NO_SYNC=1 (não roda sync-web.py), E2E_ONLY=<trecho do nome>,
+   E2E_QA_DIR=<dir com playwright-core>, E2E_CHROME=<executável>. */
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const { createRequire } = require('module');
+const { startMockServer, CREDS } = require('./mock-server.cjs');
+
+const E2E_DIR = __dirname;
+const REPO = path.join(E2E_DIR, '..', '..');
+const SHOTS = path.join(E2E_DIR, 'shots');
+const QA_DIR = process.env.E2E_QA_DIR || path.join(process.env.HOME, 'workspace', 'android-toolchain', 'qa');
+
+function loadPlaywright() {
+  try { return createRequire(path.join(QA_DIR, 'package.json'))('playwright-core'); }
+  catch (e) { return require('playwright-core'); }
+}
+function findChrome() {
+  if (process.env.E2E_CHROME) return process.env.E2E_CHROME;
+  const base = path.join(QA_DIR, 'browsers');
+  const stack = [base];
+  while (stack.length) {
+    const dir = stack.pop();
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { continue; }
+    for (const en of entries) {
+      const p = path.join(dir, en.name);
+      if (en.isDirectory()) stack.push(p);
+      else if (en.name === 'chrome-headless-shell' || en.name === 'chrome') return p;
+    }
+  }
+  return undefined; // deixa o playwright procurar o navegador dele
+}
+
+/* ---------------- utilidades de fluxo ---------------- */
+const results = [];
+let currentNotes = [];
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+function soft(cond, msg) { if (!cond) currentNotes.push('soft: ' + msg); }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const slug = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+async function shot(page, name) {
+  try { await page.screenshot({ path: path.join(SHOTS, slug(name) + '.png') }); } catch (e) { /* screenshot é apoio */ }
+}
+
+/* Snapshot do estado visível + ponte, para assertions e mensagens de erro. */
+async function state(page) {
+  return page.evaluate(() => {
+    const vis = (el) => {
+      if (!el) return false;
+      const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+      return r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden';
+    };
+    const activeScreen = [...document.querySelectorAll('.screen.active')].map((e) => e.id)[0] || null;
+    const navActive = [...document.querySelectorAll('#sidebar .nav-item.active')]
+      .map((e) => e.getAttribute('data-section') || (e.textContent || '').trim());
+    const modal = document.getElementById('modal');
+    const sheet = [...document.querySelectorAll('[id*="sheet" i],[class*="sheet" i],[id*="mais" i],[class*="mais" i],[class*="more-menu" i]')]
+      .filter(vis).map((e) => e.id || e.className)[0] || null;
+    const v = document.getElementById('video');
+    const nat = window.__E2E_NATIVE__;
+    return {
+      screen: activeScreen,
+      section: (window.__AuraApp && window.__AuraApp.Home && window.__AuraApp.Home.section) || null,
+      navActive,
+      browseTitle: (document.getElementById('browse-section-title') || {}).textContent || '',
+      gridTitle: (document.getElementById('grid-title') || {}).textContent || '',
+      detailTitle: (document.querySelector('.d-title') || {}).textContent || '',
+      modalOpen: !!modal && !modal.classList.contains('hidden'),
+      modalTitle: (document.getElementById('modal-title') || {}).textContent || '',
+      sheet,
+      searchValue: (document.getElementById('search-input') || {}).value || '',
+      activeElement: document.activeElement && (document.activeElement.id || document.activeElement.tagName),
+      bodyClass: document.body.className,
+      playerState: (document.getElementById('screen-player') || {}).getAttribute
+        ? document.getElementById('screen-player').getAttribute('data-state') : null,
+      osdVisible: vis(document.getElementById('p-osd')),
+      errorVisible: vis(document.getElementById('p-error')),
+      video: v ? { currentTime: v.currentTime, duration: v.duration, paused: v.paused, src: v.getAttribute('src') } : null,
+      native: nat ? { position: nat.state.position, paused: nat.state.paused, url: nat.state.url,
+        loads: nat.callsOf('playerLoad').map((c) => c.args[0]),
+        seeks: nat.callsOf('playerSeek').map((c) => c.args[0]) } : null,
+    };
+  }).catch((e) => ({ evaluateError: String(e && e.message || e) }));
+}
+
+async function waitFor(page, fn, desc, timeout = 7000) {
+  const t0 = Date.now();
+  let last;
+  while (Date.now() - t0 < timeout) {
+    last = await fn();
+    if (last) return last;
+    await sleep(150);
+  }
+  const st = await state(page);
+  throw new Error(`timeout esperando: ${desc} | estado=${JSON.stringify(st)}`);
+}
+const waitState = (page, pred, desc, timeout) =>
+  waitFor(page, async () => { const s = await state(page); return pred(s) ? s : null; }, desc, timeout);
+
+/* Itens de menu visíveis (barra inferior ou trilho), com geometria. */
+async function menuItems(page) {
+  return page.evaluate(() => {
+    const labelOf = (el) => {
+      const lbl = el.querySelector && el.querySelector('.lbl, .and-sheet-label');
+      const t = (lbl ? lbl.textContent : (el.getAttribute && el.getAttribute('aria-label')) || el.textContent || '')
+        .replace(/\s+/g, ' ').trim();
+      return t;
+    };
+    const seen = new Set(); const out = [];
+    const consider = (el) => {
+      if (!el || seen.has(el)) return;
+      seen.add(el);
+      const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+      if (r.width <= 0 || r.height <= 0 || cs.display === 'none' || cs.visibility === 'hidden') return;
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const hit = document.elementFromPoint(cx, cy);
+      out.push({
+        label: labelOf(el), section: el.getAttribute && el.getAttribute('data-section'),
+        active: el.classList.contains('active') || el.classList.contains('selected') ||
+          el.classList.contains('current') || el.getAttribute('aria-current') === 'page',
+        rect: { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom },
+        reachable: !!hit && (hit === el || el.contains(hit)),
+        hitDesc: hit ? (hit.id || hit.className || hit.tagName) : null,
+      });
+    };
+    document.querySelectorAll('#sidebar .nav-item, #sidebar [data-section], nav [data-section]').forEach(consider);
+    // "Mais" pode não ser .nav-item/data-section na implementação v4:
+    document.querySelectorAll('#sidebar *, nav *, [class*="bottom" i] *, [class*="nav" i] *').forEach((el) => {
+      if (labelOf(el) !== 'Mais') return;
+      let n = el;
+      while (n && !(n.classList && (n.classList.contains('focusable') || n.classList.contains('nav-item'))) &&
+             n.getAttribute && !n.getAttribute('data-section') && n.tagName !== 'BUTTON') n = n.parentElement;
+      consider(n || el);
+    });
+    return { items: out, vw: innerWidth, vh: innerHeight };
+  });
+}
+
+async function checkMenuGeometry(page, expectedLabels, ctxMsg) {
+  const { items, vw, vh } = await menuItems(page);
+  const labels = items.map((i) => i.label);
+  if (expectedLabels) {
+    const extraOk = labels.filter((l) => expectedLabels.includes(l) || l === 'Perfis');
+    assert(JSON.stringify(extraOk) === JSON.stringify(expectedLabels),
+      `${ctxMsg}: itens do menu esperados [${expectedLabels.join(', ')}], encontrados [${labels.join(', ')}]`);
+  }
+  assert(items.length > 0, `${ctxMsg}: nenhum item de menu visível`);
+  for (const it of items) {
+    const r = it.rect;
+    assert(r.x >= -1 && r.y >= -1 && r.right <= vw + 1 && r.bottom <= vh + 1,
+      `${ctxMsg}: item "${it.label}" cortado/fora da viewport ${vw}x${vh}: rect=${JSON.stringify(r)}`);
+    assert(r.width >= 36 && r.height >= 36,
+      `${ctxMsg}: item "${it.label}" pequeno demais p/ toque: ${Math.round(r.width)}x${Math.round(r.height)}`);
+    assert(it.reachable,
+      `${ctxMsg}: item "${it.label}" inalcançável no centro (elementFromPoint=${it.hitDesc})`);
+  }
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+    const a = items[i].rect, b = items[j].rect;
+    const ox = Math.min(a.right, b.right) - Math.max(a.x, b.x);
+    const oy = Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y);
+    assert(!(ox > 2 && oy > 2),
+      `${ctxMsg}: itens "${items[i].label}" e "${items[j].label}" sobrepostos (${Math.round(ox)}x${Math.round(oy)}px)`);
+  }
+  return items;
+}
+
+/* Acha alvo tocável por rótulo exato (menu, folha Mais, modal, botões). */
+async function tapLabel(page, label, opts = {}) {
+  const target = await page.evaluate(({ label, prefer }) => {
+    const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
+    const labelOf = (el) => {
+      const lbl = el.querySelector && el.querySelector('.lbl, .and-sheet-label');
+      return norm(lbl ? lbl.textContent : (el.getAttribute && el.getAttribute('aria-label')) || el.textContent);
+    };
+    const cands = [...document.querySelectorAll(
+      '#sidebar .nav-item, #sidebar [data-section], nav [data-section], .focusable, button, [role="button"], [data-go], a')]
+      .filter((el) => {
+        if (el.closest('#home-shortcuts') || el.classList.contains('home-chip') ||
+            el.classList.contains('cell') || el.classList.contains('cat-item')) return false;
+        if (labelOf(el) !== label) return false;
+        const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden';
+      })
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        let score = r.width * r.height; // menor = mais específico
+        if (prefer === 'sheet' && el.closest('[id*="sheet" i],[class*="sheet" i],[id*="mais" i],[class*="mais" i],[class*="more" i]')) score -= 1e9;
+        if (prefer === 'menu' && el.closest('#sidebar, nav')) score -= 1e9;
+        if (prefer === 'modal' && el.closest('#modal')) score -= 1e9;
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2, score,
+          desc: (el.id || el.className || el.tagName) + ' [' + label + ']' };
+      })
+      .sort((a, b) => a.score - b.score);
+    return cands[0] || null;
+  }, { label, prefer: opts.prefer || '' });
+  assert(target, `alvo tocável "${label}" não encontrado/visível (estado=${JSON.stringify(await state(page))})`);
+  await page.touchscreen.tap(target.x, target.y).catch(async () => { await page.mouse.click(target.x, target.y); });
+  await sleep(opts.wait ?? 450);
+  return target;
+}
+
+async function tapSelector(page, selector, desc) {
+  const box = await page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    if (r.width <= 0 || cs.display === 'none' || cs.visibility === 'hidden') return null;
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }, selector);
+  assert(box, `${desc || selector} não visível (estado=${JSON.stringify(await state(page))})`);
+  await sleep(120);
+  await page.touchscreen.tap(box.x, box.y).catch(async () => { await page.mouse.click(box.x, box.y); });
+  await sleep(450);
+}
+
+async function tapCard(page, name) {
+  const box = await page.evaluate((name) => {
+    const cells = [...document.querySelectorAll('.cell')].filter((c) => {
+      const n = c.querySelector('.cell-name');
+      const r = c.getBoundingClientRect();
+      return n && n.textContent.trim() === name && r.width > 0 && c.style.display !== 'none';
+    });
+    if (!cells.length) return null;
+    const c = cells[0];
+    c.scrollIntoView({ block: 'center', inline: 'center' });
+    const r = c.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }, name);
+  assert(box, `card "${name}" não encontrado na grade/fileiras (estado=${JSON.stringify(await state(page))})`);
+  await sleep(150);
+  await page.touchscreen.tap(box.x, box.y).catch(async () => { await page.mouse.click(box.x, box.y); });
+  await sleep(600);
+}
+
+async function tapCategory(page, name) {
+  const box = await page.evaluate((name) => {
+    const el = [...document.querySelectorAll('.cat-item')].find((c) => {
+      const n = c.querySelector('.cat-name');
+      return n && n.textContent.trim() === name && c.getBoundingClientRect().width > 0;
+    });
+    if (!el) return null;
+    el.scrollIntoView({ block: 'nearest', inline: 'center' });
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }, name);
+  assert(box, `categoria "${name}" não encontrada (estado=${JSON.stringify(await state(page))})`);
+  await sleep(150);
+  await page.touchscreen.tap(box.x, box.y).catch(async () => { await page.mouse.click(box.x, box.y); });
+  await sleep(700);
+}
+
+async function gridNames(page) {
+  return page.evaluate(() => [...document.querySelectorAll('#grid .cell')]
+    .filter((c) => c.style.display !== 'none' && c.getBoundingClientRect().width > 0)
+    .map((c) => (c.querySelector('.cell-name') || {}).textContent || '')
+    .filter(Boolean));
+}
+
+async function back(page, wait = 500) {
+  // Como no aparelho: com campo focado, o nativo intercepta o Voltar e só
+  // fecha o teclado (hideKeyboardAndBlur), sem despachar a tecla ao JS.
+  const inputFocused = await page.evaluate(() => {
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) { ae.blur(); return true; }
+    return false;
+  });
+  if (inputFocused) { await sleep(wait); return; }
+  await page.evaluate(() => {
+    const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    Object.defineProperty(e, 'keyCode', { value: 27 }); // Voltar do Android = Escape/27
+    Object.defineProperty(e, 'which', { value: 27 });
+    document.dispatchEvent(e);
+  });
+  await sleep(wait);
+}
+
+async function nativeCalls(page, method) {
+  return page.evaluate((m) => window.__E2E_NATIVE__ ? window.__E2E_NATIVE__.callsOf(m) : [], method);
+}
+async function setFailNext(page, n) {
+  await page.evaluate((n) => { if (window.__E2E_NATIVE__) window.__E2E_NATIVE__.failNextLoads = n; }, n);
+}
+
+/* Recuperação entre fluxos (não é assertion): tenta voltar ao Início. */
+let LOGIN_ORIGIN = null;
+async function ensureHome(page) {
+  for (let i = 0; i < 8; i++) {
+    const s = await state(page);
+    if (s.screen === 'screen-login' && LOGIN_ORIGIN) {
+      if (s.modalOpen) { await back(page); continue; }
+      await page.fill('#login-server', LOGIN_ORIGIN).catch(() => {});
+      await page.fill('#login-user', CREDS.username).catch(() => {});
+      await page.fill('#login-pass', CREDS.password).catch(() => {});
+      await tapSelector(page, '#login-btn', 'botão Conectar (recuperação)').catch(() => {});
+      await sleep(800);
+      continue;
+    }
+    if (s.sheet) { await back(page); continue; }
+    if (s.modalOpen) { await tapLabel(page, 'Cancelar', { prefer: 'modal' }).catch(() => back(page)); continue; }
+    if (s.screen === 'screen-home' && (s.section === 'home' || s.navActive.includes('home'))) return true;
+    if (s.screen === 'screen-home') { await tapLabel(page, 'Início', { prefer: 'menu' }).catch(() => {}); continue; }
+    await back(page);
+  }
+  const s = await state(page);
+  if (s.screen !== 'screen-home') {
+    await page.evaluate(() => {
+      const n = document.querySelector('[data-section="home"]');
+      if (n) n.click();
+    }).catch(() => {});
+    await sleep(500);
+  }
+  return (await state(page)).screen === 'screen-home';
+}
+
+/* ---------------- fluxos (página principal, celular estreito) ---------------- */
+const NARROW_MENU = ['Início', 'Filmes', 'Séries', 'TV ao vivo', 'Mais'];
+const WIDE_MENU = ['Início', 'Buscar', 'Filmes', 'Séries', 'TV ao vivo', 'Favoritos', 'Configurações'];
+
+function mainFlows(ctx) {
+  const { page, origin } = ctx;
+  return [
+    ['ponte-e-login-mock', async () => {
+      await page.goto(origin + '/', { waitUntil: 'load' });
+      await waitFor(page, () => page.evaluate(() =>
+        document.getElementById('boot').classList.contains('hidden')), 'boot terminar');
+      const bridge = await page.evaluate(() => ({
+        methods: ['playerLoad', 'playerPlay', 'playerPause', 'playerSeek', 'playerStop',
+          'playerSelectAudio', 'playerSelectSubtitle', 'playerSetSubtitleStyle']
+          .filter((m) => window.AuraAndroid && typeof window.AuraAndroid[m] === 'function'),
+        auraApp: window.__AuraApp ? Object.keys(window.__AuraApp) : null,
+      }));
+      assert(bridge.methods.length === 8, `ponte AuraAndroid incompleta: ${bridge.methods.join(',')}`);
+      await page.fill('#login-server', origin);
+      await page.fill('#login-user', CREDS.username);
+      await page.fill('#login-pass', CREDS.password);
+      await shot(page, '01-login');
+      await page.evaluate(() => { if (document.activeElement) document.activeElement.blur(); });
+      await tapSelector(page, '#login-btn', 'botão Conectar');
+      const s = await waitState(page, (x) => x.screen === 'screen-home', 'login mock abrir o Início', 4000)
+        .catch(async () => {
+          await tapSelector(page, '#login-btn', 'botão Conectar (retry)');
+          return waitState(page, (x) => x.screen === 'screen-home', 'login mock abrir o Início (retry)');
+        });
+      await waitFor(page, async () => (await page.evaluate(() =>
+        document.querySelectorAll('.row-cards .cell').length)) > 0, 'fileiras do Início com cards');
+      assert(s.section === 'home' || s.navActive.includes('home'),
+        `após login deveria estar no Início; section=${s.section} navActive=${s.navActive}`);
+      await shot(page, '01-inicio');
+      // por último: se faltar, o login acima já aconteceu e os demais fluxos seguem
+      assert(bridge.auraApp && ['Screens', 'Home', 'Player', 'Modal', 'Focus'].every((k) => bridge.auraApp.includes(k)),
+        `window.__AuraApp deveria expor Screens/Home/Player/Modal/Focus; expõe: ${JSON.stringify(bridge.auraApp)}`);
+    }],
+
+    ['menu-inferior-5-itens', async () => {
+      await ensureHome(page);
+      await checkMenuGeometry(page, NARROW_MENU, 'barra inferior');
+      const steps = [['Filmes', 'movie'], ['Séries', 'series'], ['TV ao vivo', 'live'], ['Início', 'home']];
+      for (const [label, sec] of steps) {
+        await tapLabel(page, label, { prefer: 'menu' });
+        const s = await waitState(page, (x) => x.screen === 'screen-home' &&
+          (x.section === sec || x.navActive.includes(sec)), `menu "${label}" abrir seção ${sec}`);
+        const items = await checkMenuGeometry(page, NARROW_MENU, `barra inferior em ${label}`);
+        const active = items.filter((i) => i.active).map((i) => i.label);
+        assert(active.includes(label),
+          `item ativo deveria ser "${label}"; ativos=[${active.join(',')}] section=${s.section}`);
+        await shot(page, '02-menu-' + label);
+      }
+    }],
+
+    ['mais-folha-buscar-favoritos-configuracoes', async () => {
+      await ensureHome(page);
+      await tapLabel(page, 'Mais', { prefer: 'menu' });
+      const s1 = await state(page);
+      assert(s1.sheet, `tocar "Mais" deveria abrir a folha; estado=${JSON.stringify(s1)}`);
+      for (const label of ['Buscar', 'Favoritos', 'Configurações']) {
+        const found = await page.evaluate((label) => [...document.querySelectorAll('.focusable,button,[role="button"],[data-go]')]
+          .some((el) => {
+            const lbl = el.querySelector('.lbl, .and-sheet-label');
+            const t = (lbl ? lbl.textContent : el.textContent || '').replace(/\s+/g, ' ').trim();
+            return t === label && el.getBoundingClientRect().width > 0 && !el.closest('#sidebar');
+          }), label);
+        assert(found, `folha "Mais" sem item visível "${label}"`);
+      }
+      const perfis = await page.evaluate(() => [...document.querySelectorAll('.focusable,button,[role="button"]')]
+        .some((el) => /Perfis/.test(el.textContent || '') && el.getBoundingClientRect().width > 0 && !el.closest('#sidebar')));
+      currentNotes.push('folha Mais: Perfis ' + (perfis ? 'visível' : 'ausente (ok se Premium inativo)'));
+      await shot(page, '03-mais-folha');
+      await back(page);
+      const s2 = await state(page);
+      assert(!s2.sheet && s2.screen === 'screen-home' && !s2.modalOpen,
+        `Voltar deveria fechar só a folha Mais; estado=${JSON.stringify(s2)}`);
+
+      await tapLabel(page, 'Mais', { prefer: 'menu' });
+      await tapLabel(page, 'Favoritos', { prefer: 'sheet' });
+      await waitState(page, (x) => x.section === 'fav' || x.navActive.includes('fav') ||
+        /Favoritos/.test(x.browseTitle), 'Mais→Favoritos abrir Favoritos');
+      let items = await checkMenuGeometry(page, NARROW_MENU, 'barra em Favoritos');
+      assert(items.find((i) => i.label === 'Mais').active,
+        'em Favoritos (dentro de Mais) o item ativo da barra deveria ser "Mais"');
+      await shot(page, '03-favoritos');
+      await back(page);
+      await waitState(page, (x) => x.section === 'home' || x.navActive.includes('home'),
+        'Voltar de Favoritos (seção) ir ao Início');
+
+      await tapLabel(page, 'Mais', { prefer: 'menu' });
+      await tapLabel(page, 'Configurações', { prefer: 'sheet' });
+      await waitState(page, (x) => x.screen === 'screen-settings', 'Mais→Configurações abrir Configurações');
+      await shot(page, '03-configuracoes');
+      await back(page);
+      await waitState(page, (x) => x.screen === 'screen-home', 'Voltar de Configurações retornar à Home');
+      items = await checkMenuGeometry(page, NARROW_MENU, 'barra após Configurações');
+      assert(items.length >= 5, 'menu íntegro após voltar de Configurações');
+
+      await tapLabel(page, 'Mais', { prefer: 'menu' });
+      await tapLabel(page, 'Buscar', { prefer: 'sheet' });
+      await waitState(page, (x) => /Buscar/.test(x.browseTitle) || x.section === 'search',
+        'Mais→Buscar abrir a busca');
+      await shot(page, '03-buscar');
+      await back(page); await back(page);
+      await ensureHome(page);
+    }],
+
+    ['busca-e-categorias', async () => {
+      await ensureHome(page);
+      await tapLabel(page, 'Filmes', { prefer: 'menu' });
+      await waitFor(page, async () => (await gridNames(page)).length > 0, 'grade de Filmes carregar');
+      await tapCategory(page, 'Ação Mock');
+      await waitFor(page, async () => {
+        const names = await gridNames(page);
+        return names.length > 0 && names.every((n) => ['Filme Alfa Mock', 'Filme Bravo Mock', 'Filme Charlie Mock', 'Filme Juliete Mock'].includes(n))
+          ? names : null;
+      }, 'categoria Ação Mock filtrar a grade');
+      await shot(page, '04-categoria-acao');
+      // busca dentro da seção/categoria
+      await tapSelector(page, '#search-input', 'campo de busca');
+      await page.fill('#search-input', 'Bravo');
+      await waitFor(page, async () => {
+        const names = await gridNames(page);
+        return names.includes('Filme Bravo Mock') && names.length === 1 ? names : null;
+      }, 'busca "Bravo" encontrar só Filme Bravo Mock', 9000);
+      await shot(page, '04-busca-bravo');
+      await back(page); // fecha teclado/limpa busca primeiro, sem sair do app
+      let s = await state(page);
+      assert(!s.modalOpen && s.screen === 'screen-home',
+        `Voltar na busca não deveria abrir modal de sair; estado=${JSON.stringify(s)}`);
+      await ensureHome(page);
+      // busca global pela folha Mais (ou trilho, se a barra não tiver Mais)
+      const hasMais = (await menuItems(page)).items.some((i) => i.label === 'Mais');
+      if (hasMais) { await tapLabel(page, 'Mais', { prefer: 'menu' }); await tapLabel(page, 'Buscar', { prefer: 'sheet' }); }
+      else await tapLabel(page, 'Buscar', { prefer: 'menu' });
+      await waitState(page, (x) => /Buscar/.test(x.browseTitle), 'busca global abrir');
+      await tapSelector(page, '#search-input', 'campo de busca global');
+      await page.fill('#search-input', 'Série Alfa');
+      await waitFor(page, async () => (await gridNames(page)).includes('Série Alfa Mock') || null,
+        'busca global encontrar Série Alfa Mock', 9000);
+      await shot(page, '04-busca-global');
+      await ensureHome(page);
+    }],
+
+    ['detalhe-filme-e-favoritar', async () => {
+      await ensureHome(page);
+      await tapLabel(page, 'Filmes', { prefer: 'menu' });
+      await waitFor(page, async () => (await gridNames(page)).includes('Filme Alfa Mock') || null,
+        'Filme Alfa Mock na grade', 9000).catch(async () => {
+          await tapCategory(page, 'Ação Mock');
+          await waitFor(page, async () => (await gridNames(page)).includes('Filme Alfa Mock') || null,
+            'Filme Alfa Mock na categoria Ação');
+        });
+      await tapCard(page, 'Filme Alfa Mock');
+      const s = await waitState(page, (x) => x.screen === 'screen-detail', 'detalhe do filme abrir');
+      assert(/Filme Alfa Mock/.test(s.detailTitle), `detalhe deveria ser Filme Alfa Mock; título="${s.detailTitle}"`);
+      await waitFor(page, () => page.evaluate(() => !!document.querySelector('[data-fid="d-play"]')),
+        'botão Assistir no detalhe');
+      await shot(page, '05-detalhe-filme');
+      const favLabel = () => page.evaluate(() =>
+        (document.querySelector('[data-fid="d-fav"]') || {}).textContent || '');
+      if (!/Nos favoritos/.test(await favLabel())) await tapSelector(page, '[data-fid="d-fav"]', 'botão Favoritar');
+      await waitFor(page, async () => /Nos favoritos/.test(await favLabel()) || null,
+        'favoritar refletir no botão (Nos favoritos)');
+      await back(page);
+      await waitState(page, (x) => x.screen === 'screen-home' && (x.section === 'movie' || x.navActive.includes('movie')),
+        'Voltar do detalhe retornar à lista de Filmes');
+      // aparece em Favoritos
+      const hasMais = (await menuItems(page)).items.some((i) => i.label === 'Mais');
+      if (hasMais) { await tapLabel(page, 'Mais', { prefer: 'menu' }); await tapLabel(page, 'Favoritos', { prefer: 'sheet' }); }
+      else await tapLabel(page, 'Favoritos', { prefer: 'menu' });
+      await waitFor(page, async () => (await gridNames(page)).includes('Filme Alfa Mock') || null,
+        'Filme Alfa Mock aparecer em Favoritos', 9000);
+      await shot(page, '05-favoritos-com-filme');
+      await checkMenuGeometry(page, NARROW_MENU, 'barra após detalhe/favoritos');
+      await ensureHome(page);
+    }],
+  ];
+}
+
+async function ensureOsd(page) {
+  let s = await state(page);
+  if (!s.osdVisible) {
+    const vp = page.viewportSize();
+    await page.touchscreen.tap(vp.width / 2, vp.height / 2).catch(() => {});
+    await sleep(500);
+    s = await state(page);
+  }
+  return s;
+}
+
+/* Reproduz e valida a ponte: URL certa, posição avançando no proxy #video. */
+async function assertPlaying(page, urlPart, desc) {
+  const s = await waitState(page, (x) => x.screen === 'screen-player' && x.native &&
+    x.native.loads.some((u) => u && u.includes(urlPart)),
+    `${desc}: playerLoad com URL contendo ${urlPart}`, 9000);
+  const p0 = s.native.position;
+  await sleep(1400);
+  const s2 = await state(page);
+  assert(s2.native && s2.native.position > p0 + 0.5,
+    `${desc}: posição nativa deveria avançar (${p0} -> ${s2.native && s2.native.position})`);
+  assert(s2.video && s2.video.currentTime > 0.3,
+    `${desc}: #video (proxy) deveria refletir a posição; currentTime=${s2.video && s2.video.currentTime} ` +
+    `playerState=${s2.playerState} src=${s2.video && s2.video.src}`);
+  assert(s2.video && !s2.video.paused, `${desc}: #video deveria estar tocando (paused=false)`);
+  return s2;
+}
+
+function playerFlows(ctx) {
+  const { page } = ctx;
+  const openMovie = async (name) => {
+    await ensureHome(page);
+    await tapLabel(page, 'Filmes', { prefer: 'menu' });
+    await waitFor(page, async () => (await gridNames(page)).includes(name) || null,
+      `${name} na grade`, 9000).catch(async () => {
+        await tapCategory(page, 'Ação Mock');
+        await waitFor(page, async () => (await gridNames(page)).includes(name) || null, `${name} na categoria`);
+      });
+    await tapCard(page, name);
+    await waitState(page, (x) => x.screen === 'screen-detail', `detalhe de ${name}`);
+    await waitFor(page, () => page.evaluate(() => !!document.querySelector('[data-fid="d-play"]')),
+      'botão Assistir');
+  };
+  return [
+    ['reproduzir-filme-pausar-seek-voltar', async () => {
+      await openMovie('Filme Alfa Mock');
+      await page.evaluate(() => window.__E2E_NATIVE__ && window.__E2E_NATIVE__.clear());
+      await tapSelector(page, '[data-fid="d-play"]', 'botão Assistir');
+      await assertPlaying(page, `/movie/${CREDS.username}/${CREDS.password}/1001.mp4`, 'filme');
+      await shot(page, '06-player-filme');
+      // pausar / retomar
+      await ensureOsd(page);
+      await tapSelector(page, '#p-play', 'botão pausar');
+      await waitFor(page, async () => (await nativeCalls(page, 'playerPause')).length > 0 || null,
+        'playerPause chamado ao pausar');
+      let s = await state(page);
+      assert(s.native.paused && s.video.paused,
+        `pausado deveria refletir no nativo e no #video; native.paused=${s.native.paused} video.paused=${s.video.paused}`);
+      const posPaused = s.native.position;
+      await sleep(700);
+      s = await state(page);
+      assert(Math.abs(s.native.position - posPaused) < 0.4, 'posição não deveria avançar pausado');
+      await ensureOsd(page);
+      await tapSelector(page, '#p-play', 'botão retomar');
+      await waitFor(page, async () => (await nativeCalls(page, 'playerPlay')).length > 0 || null,
+        'playerPlay chamado ao retomar');
+      // seek +10 (ff)
+      await ensureOsd(page);
+      const before = (await state(page)).native.position;
+      await tapSelector(page, '#p-ff', 'botão avançar');
+      await waitFor(page, async () => {
+        const seeks = await nativeCalls(page, 'playerSeek');
+        const st = await state(page);
+        return (seeks.length && seeks[seeks.length - 1].args[0] >= before + 5) ||
+          (st.native && st.native.position >= before + 5) ? true : null;
+      }, 'seek avançar ~10s via playerSeek', 5000);
+      // faixas de áudio/legenda (se os botões existirem, a seleção chama a ponte)
+      s = await ensureOsd(page);
+      const trackBtns = await page.evaluate(() => ['p-audio', 'p-subs'].filter((id) => {
+        const el = document.getElementById(id);
+        return el && !el.classList.contains('hidden') && el.getBoundingClientRect().width > 0;
+      }));
+      soft(trackBtns.length === 2,
+        `botões Áudio/Legendas deveriam aparecer com faixas do stub; visíveis=${trackBtns.join(',') || 'nenhum'}`);
+      if (trackBtns.includes('p-audio')) {
+        await tapSelector(page, '#p-audio', 'botão Áudio');
+        await waitState(page, (x) => x.modalOpen, 'menu de áudio abrir');
+        await tapLabel(page, 'Inglês', { prefer: 'modal' });
+        await waitFor(page, async () => (await nativeCalls(page, 'playerSelectAudio')).length > 0 || null,
+          'playerSelectAudio chamado');
+      }
+      if (trackBtns.includes('p-subs')) {
+        await ensureOsd(page);
+        await tapSelector(page, '#p-subs', 'botão Legendas');
+        await waitState(page, (x) => x.modalOpen, 'menu de legendas abrir');
+        await tapLabel(page, 'Desativadas', { prefer: 'modal' }).catch(() =>
+          tapLabel(page, 'Inglês', { prefer: 'modal' }));
+        await waitFor(page, async () => (await nativeCalls(page, 'playerSelectSubtitle')).length > 0 || null,
+          'playerSelectSubtitle chamado');
+      }
+      // ended fecha o filme e volta ao detalhe
+      await page.evaluate(() => window.__E2E_NATIVE__.emitEnded());
+      await waitState(page, (x) => x.screen === 'screen-detail',
+        'ended do filme fechar o player e voltar ao detalhe', 6000);
+      // toca de novo e Voltar retorna à tela anterior, menus íntegros
+      await waitFor(page, () => page.evaluate(() => !!document.querySelector('[data-fid="d-play"]')),
+        'botão Assistir após ended');
+      await tapSelector(page, '[data-fid="d-play"]', 'botão Assistir (2ª vez)');
+      await assertPlaying(page, '/movie/', 'filme (2ª vez)');
+      await back(page);
+      s = await state(page);
+      assert(s.screen === 'screen-detail',
+        `Voltar no player deveria ir à tela anterior (detalhe); tela=${s.screen} osd=${s.osdVisible}`);
+      await back(page);
+      await waitState(page, (x) => x.screen === 'screen-home', 'Voltar do detalhe à lista');
+      await checkMenuGeometry(page, NARROW_MENU, 'barra após player');
+      await shot(page, '06-apos-player');
+      await ensureHome(page);
+    }],
+
+    ['serie-episodio-reproduzir', async () => {
+      await ensureHome(page);
+      await tapLabel(page, 'Séries', { prefer: 'menu' });
+      await waitFor(page, async () => (await gridNames(page)).includes('Série Alfa Mock') || null,
+        'Série Alfa Mock na grade', 9000).catch(async () => {
+          await tapCategory(page, 'Drama Séries Mock');
+          await waitFor(page, async () => (await gridNames(page)).includes('Série Alfa Mock') || null,
+            'Série Alfa Mock na categoria');
+        });
+      await tapCard(page, 'Série Alfa Mock');
+      const s = await waitState(page, (x) => x.screen === 'screen-detail', 'detalhe da série');
+      assert(/Série Alfa Mock/.test(s.detailTitle), `detalhe deveria ser Série Alfa Mock; "${s.detailTitle}"`);
+      await waitFor(page, () => page.evaluate(() =>
+        document.querySelectorAll('#d-episodes .ep').length >= 3), 'episódios da temporada 1 listados');
+      await shot(page, '07-detalhe-serie');
+      const hasSeason2 = await page.evaluate(() => !!document.querySelector('[data-fid="season-2"]'));
+      assert(hasSeason2, 'aba Temporada 2 deveria existir');
+      await tapSelector(page, '[data-fid="season-2"]', 'aba Temporada 2');
+      await waitFor(page, () => page.evaluate(() =>
+        document.querySelectorAll('#d-episodes .ep').length === 2), 'episódios da temporada 2');
+      await tapSelector(page, '[data-fid="season-1"]', 'aba Temporada 1');
+      await waitFor(page, () => page.evaluate(() =>
+        document.querySelectorAll('#d-episodes .ep').length >= 3), 'episódios da temporada 1 de volta');
+      await page.evaluate(() => window.__E2E_NATIVE__ && window.__E2E_NATIVE__.clear());
+      await tapSelector(page, '#d-episodes .ep', 'primeiro episódio');
+      await assertPlaying(page, `/series/${CREDS.username}/${CREDS.password}/3011.mp4`, 'episódio');
+      await shot(page, '07-player-episodio');
+      await back(page);
+      const s2 = await state(page);
+      assert(s2.screen === 'screen-detail',
+        `Voltar no player do episódio deveria voltar ao detalhe da série; tela=${s2.screen} osd=${s2.osdVisible}`);
+      await back(page);
+      await waitState(page, (x) => x.screen === 'screen-home', 'Voltar do detalhe da série à lista');
+      await checkMenuGeometry(page, NARROW_MENU, 'barra após série');
+      await ensureHome(page);
+    }],
+
+    ['canal-ao-vivo-reproduzir', async () => {
+      await ensureHome(page);
+      await tapLabel(page, 'TV ao vivo', { prefer: 'menu' });
+      await waitFor(page, async () => (await gridNames(page)).length > 0, 'grade de canais', 9000);
+      await tapCategory(page, 'Notícias Mock').catch(() => {});
+      await waitFor(page, async () => (await gridNames(page)).includes('Canal Alfa Mock') || null,
+        'Canal Alfa Mock na grade', 9000);
+      await page.evaluate(() => window.__E2E_NATIVE__ && window.__E2E_NATIVE__.clear());
+      await tapCard(page, 'Canal Alfa Mock');
+      await assertPlaying(page, `/live/${CREDS.username}/${CREDS.password}/4001.`, 'canal');
+      await shot(page, '08-player-canal');
+      await back(page);
+      const s = await state(page);
+      assert(s.screen === 'screen-home' && (s.section === 'live' || s.navActive.includes('live')),
+        `Voltar no canal deveria voltar à lista de TV ao vivo; estado=${JSON.stringify(s)}`);
+      await checkMenuGeometry(page, NARROW_MENU, 'barra após canal');
+      await ensureHome(page);
+    }],
+
+    ['erro-de-reproducao-e-retry', async () => {
+      await openMovie('Filme Bravo Mock');
+      await setFailNext(page, 10); // falha também nas recargas automáticas
+      await tapSelector(page, '[data-fid="d-play"]', 'botão Assistir (erro)');
+      const s = await waitState(page, (x) => x.screen === 'screen-player' && x.errorVisible,
+        'painel de erro de reprodução aparecer', 12000);
+      assert(s.native.loads.some((u) => u && u.includes('/movie/') && u.includes('1002')),
+        `playerLoad do filme com erro; loads=${JSON.stringify(s.native.loads)}`);
+      await shot(page, '09-erro-player');
+      await setFailNext(page, 0);
+      await tapSelector(page, '#p-error-retry', 'botão Tentar novamente');
+      await assertPlaying(page, '/movie/', 'retry após erro');
+      await shot(page, '09-retry-ok');
+      await back(page);
+      const s2 = await state(page);
+      assert(s2.screen === 'screen-detail' || s2.screen === 'screen-home',
+        `Voltar após retry deveria sair do player; tela=${s2.screen}`);
+      await ensureHome(page);
+    }],
+
+    ['voltar-em-cada-nivel', async () => {
+      await ensureHome(page);
+      // seção -> Início (um Voltar)
+      await tapLabel(page, 'Filmes', { prefer: 'menu' });
+      await waitFor(page, async () => (await gridNames(page)).length > 0, 'grade de Filmes');
+      await back(page);
+      let s = await state(page);
+      assert(s.screen === 'screen-home' && (s.section === 'home' || s.navActive.includes('home')) && !s.modalOpen,
+        `Voltar numa seção deveria ir ao Início; section=${s.section} navActive=${s.navActive} modal=${s.modalOpen}`);
+      // Início -> confirmar sair; Voltar fecha o modal primeiro
+      await back(page);
+      s = await state(page);
+      assert(s.modalOpen && /Sair/.test(s.modalTitle),
+        `Voltar no Início deveria abrir confirmar sair; modal=${s.modalOpen} título="${s.modalTitle}" section=${s.section}`);
+      await shot(page, '10-modal-sair');
+      await back(page);
+      s = await state(page);
+      assert(!s.modalOpen && s.screen === 'screen-home',
+        `Voltar com modal aberto deveria fechar só o modal; estado=${JSON.stringify(s)}`);
+      // modal: Cancelar também fecha sem sair
+      await back(page);
+      s = await state(page);
+      assert(s.modalOpen, 'modal sair reabrir no Início');
+      await tapLabel(page, 'Cancelar', { prefer: 'modal' });
+      s = await state(page);
+      assert(!s.modalOpen && s.screen === 'screen-home', 'Cancelar no modal sair mantém no Início');
+      const exits = await nativeCalls(page, 'exit');
+      assert(exits.length === 0, 'exit() nativo não deveria ter sido chamado');
+      // folha Mais fecha primeiro
+      const hasMais = (await menuItems(page)).items.some((i) => i.label === 'Mais');
+      assert(hasMais, 'barra estreita deveria ter item "Mais"');
+      await tapLabel(page, 'Mais', { prefer: 'menu' });
+      s = await state(page);
+      assert(s.sheet, 'folha Mais abrir');
+      await back(page);
+      s = await state(page);
+      assert(!s.sheet && s.screen === 'screen-home' && !s.modalOpen,
+        `Voltar deveria fechar só a folha Mais; estado=${JSON.stringify(s)}`);
+      // teclado/search fecha primeiro
+      await tapLabel(page, 'Mais', { prefer: 'menu' });
+      await tapLabel(page, 'Buscar', { prefer: 'sheet' });
+      await waitState(page, (x) => /Buscar/.test(x.browseTitle), 'busca abrir p/ teste de teclado');
+      await tapSelector(page, '#search-input', 'campo de busca (teclado)');
+      s = await state(page);
+      assert(s.activeElement === 'search-input',
+        `campo de busca deveria estar focado (teclado); activeElement=${s.activeElement}`);
+      await back(page);
+      s = await state(page);
+      assert(s.activeElement !== 'search-input' && /Buscar/.test(s.browseTitle) && !s.modalOpen,
+        `Voltar com teclado aberto deveria fechar só o teclado e ficar na busca; ` +
+        `activeElement=${s.activeElement} browseTitle="${s.browseTitle}" section=${s.section}`);
+      await shot(page, '10-teclado-fechado');
+      await ensureHome(page);
+    }],
+  ];
+}
+
+/* Página já logada (credenciais semeadas) num viewport dado. */
+async function seededPage(browser, origin, viewport, opts = {}) {
+  const context = await browser.newContext({
+    viewport, hasTouch: !opts.tv, isMobile: !!opts.mobile,
+    deviceScaleFactor: 1,
+  });
+  await context.addInitScript((creds) => {
+    try { localStorage.setItem('iptv.iptv_creds', JSON.stringify(creds)); } catch (e) {}
+  }, { server: origin, username: CREDS.username, password: CREDS.password });
+  await context.addInitScript({ path: path.join(E2E_DIR, 'native-stub.js') });
+  const page = await context.newPage();
+  await guardExternal(page, opts.external);
+  await page.goto(origin + '/' + (opts.tv ? '?tv=1' : ''), { waitUntil: 'load' });
+  await waitFor(page, () => page.evaluate(() =>
+    document.getElementById('boot').classList.contains('hidden')), 'boot terminar');
+  await waitState(page, (x) => x.screen === 'screen-home', 'home logada (semeada)');
+  await sleep(600);
+  return { context, page };
+}
+
+async function guardExternal(page, external) {
+  await page.route('**/*', (route) => {
+    const url = route.request().url();
+    if (/^http:\/\/127\.0\.0\.1[:/]/.test(url) || url.startsWith('data:') || url.startsWith('blob:')) {
+      return route.continue();
+    }
+    if (external) external.push(url);
+    return route.abort();
+  });
+}
+
+function wideFlows(ctx) {
+  const { browser, origin, external } = ctx;
+  return [
+    ['menu-largo-trilho-820x900', async () => {
+      const { context, page } = await seededPage(browser, origin,
+        { width: 820, height: 900 }, { external });
+      try {
+        await checkMenuGeometry(page, WIDE_MENU, 'trilho largo (Fold aberto)');
+        await shot(page, '11-trilho-820x900');
+        const steps = [['Buscar', 'search'], ['Filmes', 'movie'], ['Séries', 'series'],
+          ['TV ao vivo', 'live'], ['Favoritos', 'fav'], ['Início', 'home']];
+        for (const [label, sec] of steps) {
+          await tapLabel(page, label, { prefer: 'menu' });
+          const s = await waitState(page, (x) => x.screen === 'screen-home' &&
+            (x.section === sec || x.navActive.includes(sec) ||
+             (sec === 'search' && /Buscar/.test(x.browseTitle)) ||
+             (sec === 'fav' && /Favoritos/.test(x.browseTitle))),
+            `trilho "${label}" abrir ${sec}`);
+          const items = await checkMenuGeometry(page, WIDE_MENU, `trilho em ${label}`);
+          const active = items.filter((i) => i.active).map((i) => i.label);
+          assert(active.includes(label),
+            `item ativo do trilho deveria ser "${label}"; ativos=[${active.join(',')}] section=${s.section}`);
+          if (sec === 'search') { await back(page); await ensureHome(page); }
+        }
+        await tapLabel(page, 'Configurações', { prefer: 'menu' });
+        await waitState(page, (x) => x.screen === 'screen-settings', 'trilho Configurações abrir');
+        await back(page);
+        await waitState(page, (x) => x.screen === 'screen-home', 'Voltar de Configurações (trilho)');
+        await checkMenuGeometry(page, WIDE_MENU, 'trilho após Configurações');
+      } finally { await context.close(); }
+    }],
+
+    ['resize-viewports-sem-quebrar-menu', async () => {
+      const { context, page } = await seededPage(browser, origin,
+        { width: 360, height: 800 }, { external, mobile: true });
+      try {
+        await tapLabel(page, 'Filmes', { prefer: 'menu' });
+        await waitFor(page, async () => (await gridNames(page)).length > 0, 'grade de Filmes 360x800');
+        const sizes = [
+          [360, 800, NARROW_MENU], [412, 915, NARROW_MENU], [344, 882, NARROW_MENU],
+          [820, 900, WIDE_MENU], [800, 1280, WIDE_MENU], [360, 800, NARROW_MENU],
+        ];
+        for (const [w, h, menu] of sizes) {
+          await page.setViewportSize({ width: w, height: h });
+          await sleep(700);
+          const s = await state(page);
+          assert(s.screen === 'screen-home' && (s.section === 'movie' || s.navActive.includes('movie')),
+            `resize ${w}x${h} deveria manter a seção Filmes; section=${s.section} tela=${s.screen}`);
+          await checkMenuGeometry(page, menu, `menu após resize ${w}x${h}`);
+          await shot(page, `12-resize-${w}x${h}`);
+        }
+        // menu continua funcional depois dos resizes
+        await tapLabel(page, 'Séries', { prefer: 'menu' });
+        await waitState(page, (x) => x.section === 'series' || x.navActive.includes('series'),
+          'menu funcionar após resizes');
+      } finally { await context.close(); }
+    }],
+
+    ['tv-1920x1080-trilho', async () => {
+      const { context, page } = await seededPage(browser, origin,
+        { width: 1920, height: 1080 }, { external, tv: true });
+      try {
+        await checkMenuGeometry(page, WIDE_MENU, 'trilho TV 1920x1080');
+        await shot(page, '13-tv-inicio');
+        await tapLabel(page, 'Filmes', { prefer: 'menu' });
+        await waitFor(page, async () => (await gridNames(page)).length > 0, 'grade de Filmes na TV');
+        const items = await checkMenuGeometry(page, WIDE_MENU, 'trilho TV em Filmes');
+        assert(items.find((i) => i.label === 'Filmes').active, 'Filmes ativo no trilho da TV');
+        await shot(page, '13-tv-filmes');
+      } finally { await context.close(); }
+    }],
+  ];
+}
+
+/* ---------------- runner ---------------- */
+async function main() {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  for (const f of fs.readdirSync(SHOTS)) {
+    if (f.endsWith('.png') || f === 'results.json') fs.unlinkSync(path.join(SHOTS, f));
+  }
+  if (!process.env.E2E_NO_SYNC) {
+    const sync = spawnSync('python3', [path.join(REPO, 'android', 'tools', 'sync-web.py')],
+      { cwd: REPO, encoding: 'utf8' });
+    if (sync.status !== 0) {
+      console.error('SETUP FALHOU: sync-web.py\n' + (sync.stdout || '') + (sync.stderr || ''));
+      process.exit(2);
+    }
+    console.log((sync.stdout || '').trim());
+  }
+  const { chromium } = loadPlaywright();
+  const mock = await startMockServer({});
+  LOGIN_ORIGIN = mock.origin;
+  const external = [];
+  console.log(`mock Xtream + www: ${mock.origin} (usuário ${CREDS.username})`);
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: findChrome() });
+    const context = await browser.newContext({
+      viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1,
+    });
+    await context.addInitScript({ path: path.join(E2E_DIR, 'native-stub.js') });
+    const page = await context.newPage();
+    await guardExternal(page, external);
+    page.on('pageerror', (e) => currentNotes.push('pageerror: ' + e.message));
+
+    await page.goto(mock.origin + '/', { waitUntil: 'load' });
+    await waitFor(page, () => page.evaluate(() =>
+      document.getElementById('boot').classList.contains('hidden')), 'boot inicial');
+    const ctx = { page, browser, origin: mock.origin, external };
+    const flows = [...mainFlows(ctx), ...playerFlows(ctx), ...wideFlows(ctx)]
+      .filter(([name]) => !process.env.E2E_ONLY || name.includes(process.env.E2E_ONLY));
+    for (const [name, fn] of flows) {
+      currentNotes = [];
+      const t0 = Date.now();
+      try {
+        await Promise.race([fn(), sleep(90000).then(() => {
+          throw new Error('watchdog: fluxo excedeu 90s (possível travamento do app/harness)');
+        })]);
+        results.push({ name, ok: true, ms: Date.now() - t0, notes: currentNotes });
+        console.log(`PASS  ${name} (${Date.now() - t0}ms)`);
+      } catch (e) {
+        const msg = String(e && e.message || e);
+        results.push({ name, ok: false, ms: Date.now() - t0, error: msg, notes: currentNotes,
+          screenshot: `shots/falha-${slug(name)}.png` });
+        console.log(`FAIL  ${name} (${Date.now() - t0}ms)\n      ${msg}`);
+        const p = name.startsWith('menu-largo') || name.startsWith('resize') || name.startsWith('tv-')
+          ? null : page;
+        if (p) await shot(p, 'falha-' + name);
+        if (p) await ensureHome(p).catch(() => {});
+      }
+      for (const n of currentNotes) console.log(`      nota: ${n}`);
+    }
+    await context.close();
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    await mock.close().catch(() => {});
+  }
+  const failed = results.filter((r) => !r.ok);
+  const report = { when: new Date().toISOString(), origin: mock.origin,
+    passed: results.length - failed.length, failed: failed.length,
+    externalBlocked: [...new Set(external)].slice(0, 20),
+    mockRequests: mock.requests.length, results };
+  fs.writeFileSync(path.join(SHOTS, 'results.json'), JSON.stringify(report, null, 2));
+  console.log(`\n${report.passed}/${results.length} fluxos passaram; screenshots e results.json em android/e2e/shots/`);
+  if (report.externalBlocked.length) {
+    console.log('rede externa bloqueada (reprodutibilidade): ' + report.externalBlocked.join(', '));
+  }
+  process.exit(failed.length ? 1 : 0);
+}
+
+main().catch((e) => { console.error('SETUP FALHOU:', e); process.exit(2); });

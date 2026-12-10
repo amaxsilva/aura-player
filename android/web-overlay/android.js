@@ -1,9 +1,11 @@
-/* Aura Player Android — ponte e responsivo fluido (só entra no APK).
-   Publica as dimensões REAIS da viewport (visualViewport quando há) em
-   variáveis CSS: o layout preenche 100% de qualquer tela — celular alto,
-   Fold fechado/aberto quase quadrado, tablet, 21:9, TV — sem palco fixo
-   escalado nem faixas pretas. Também avisa o nativo do estado do player
-   (orientação), traduz window.close() e trata gestos de toque. */
+/* Aura Player Android — camada só do APK (nunca entra no pacote LG).
+   - Layout fluido em 100% da viewport real (sem palco fixo escalado).
+   - Menu mobile portrait estreito: 5 itens primários + folha "Mais"
+     (Buscar/Favoritos/Perfis/Configurações); trilho lateral no largo/TV.
+   - Botão Voltar com máquina de estados previsível no celular/tablet.
+   - Player nativo Media3: o <video> vira proxy da ponte AuraAndroid,
+     mantendo OSD/progresso/próximo episódio/zapping da base web.
+   - Gestos de toque com supressão de clique após arrastar. */
 (function () {
   'use strict';
 
@@ -11,11 +13,19 @@
     if (/[?&]tv=1/.test(location.search)) return true;
     try { return !!(window.AuraAndroid && AuraAndroid.isTv()); } catch (e) { return false; }
   }
+  function bridge() {
+    return (window.AuraAndroid && AuraAndroid.playerLoad) ? window.AuraAndroid : null;
+  }
+  function app() { return window.__AuraApp || null; }
 
   var playerActive = false;
   var inputFocused = false;
+  var sheetOpen = false;
 
   function portraitMode() { return !isTv() && !playerActive; }
+  function narrowPortrait() {
+    return portraitMode() && viewport().w < 700;
+  }
 
   function viewport() {
     var vv = window.visualViewport;
@@ -25,13 +35,7 @@
     };
   }
 
-  // Cards da base têm 196px lógicos; o zoom escolhe a largura visual pela
-  // largura real da tela e o CSS compensa o contêiner (100%/zoom), então
-  // colunas da grade e cards das fileiras recalculam em cada tamanho.
   function cardZoom(w) {
-    // Largura útil estimada da grade (desconta trilho/menu e respiros) e
-    // número de colunas desejado para ela; o zoom sai da conta inversa
-    // da grade da base (card 196 + vão 22, respiro lateral 18).
     var pad = portraitMode()
       ? Math.max(16, Math.min(40, w * 0.045))
       : Math.max(16, Math.min(80, w * 0.04));
@@ -61,33 +65,421 @@
     body.classList.toggle('and-short', h < 620);
     body.classList.toggle('and-keyboard', inputFocused && portraitMode());
     if ('ontouchstart' in window) body.classList.add('and-touch');
+    if (!narrowPortrait() && sheetOpen) closeSheet();
 
-    // A base web escala um palco 1920x1080 via transform; no Android o
-    // layout é fluido em 100% da viewport (CSS força transform:none).
-    var app = document.getElementById('app');
-    if (app) {
-      app.style.left = '0px';
-      app.style.top = '0px';
-      app.style.webkitTransform = 'none';
-      app.style.transform = 'none';
+    var appEl = document.getElementById('app');
+    if (appEl) {
+      appEl.style.left = '0px';
+      appEl.style.top = '0px';
+      appEl.style.webkitTransform = 'none';
+      appEl.style.transform = 'none';
+    }
+    updateMenuState();
+  }
+
+  // =====================================================================
+  // Menu mobile: primários + "Mais"; favoritos locais vs sincronizados
+  // =====================================================================
+  function premiumActive() {
+    var a = app();
+    try { return !!(a && a.Sync && a.Sync.isPremium && a.Sync.isPremium()); }
+    catch (e) { return false; }
+  }
+
+  function navItem(section) {
+    return document.querySelector('.nav-item[data-section="' + section + '"]');
+  }
+
+  function buildMoreMenu() {
+    var bottom = document.querySelector('#sidebar .nav-bottom');
+    if (!bottom || document.getElementById('nav-more')) return;
+    var more = document.createElement('div');
+    more.className = 'nav-item and-more-item';
+    more.id = 'nav-more';
+    more.setAttribute('data-section', 'more');
+    more.setAttribute('role', 'button');
+    more.setAttribute('aria-label', 'Mais opções');
+    more.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/>' +
+      '<circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>' +
+      '<span class="lbl">Mais</span><i class="and-more-dot"></i>';
+    bottom.appendChild(more);
+
+    var sheet = document.createElement('div');
+    sheet.id = 'and-more-sheet';
+    sheet.className = 'hidden';
+    sheet.innerHTML =
+      '<div class="and-sheet-backdrop"></div>' +
+      '<div class="and-sheet-panel" role="dialog" aria-label="Mais opções">' +
+      '<div class="and-sheet-title">Mais</div>' +
+      sheetBtn('search', 'Buscar', 'Filmes, séries e canais') +
+      sheetBtn('fav', 'Favoritos', '') +
+      sheetBtn('profiles', 'Perfis', 'Quem está assistindo') +
+      sheetBtn('settings', 'Configurações', 'Conta, serviço e legendas') +
+      '</div>';
+    document.body.appendChild(sheet);
+
+    function sheetBtn(section, label, sub) {
+      return '<div class="and-sheet-btn" data-go="' + section + '" role="button">' +
+        '<span class="and-sheet-label">' + label + '</span>' +
+        '<span class="and-sheet-sub" data-sub="' + section + '">' + sub + '</span></div>';
+    }
+
+    more.addEventListener('click', function (ev) {
+      ev.preventDefault(); ev.stopPropagation();
+      sheetOpen ? closeSheet() : openSheet();
+    });
+    sheet.querySelector('.and-sheet-backdrop').addEventListener('click', closeSheet);
+    var btns = sheet.querySelectorAll('.and-sheet-btn');
+    for (var i = 0; i < btns.length; i++) {
+      (function (btn) {
+        btn.addEventListener('click', function (ev) {
+          ev.preventDefault(); ev.stopPropagation();
+          var section = btn.getAttribute('data-go');
+          closeSheet();
+          var target = navItem(section);
+          if (target && target._action) target._action();
+          else if (target) target.click();
+          setTimeout(classify, 60);
+        });
+      })(btns[i]);
     }
   }
 
-  // Estado real da reprodução (#screen-player.active): cobre filme, série,
-  // canal, próximo episódio, erro e fechamento; o nativo gira a Activity.
+  function openSheet() {
+    var sheet = document.getElementById('and-more-sheet');
+    if (!sheet) return;
+    // Perfis só aparece com Premium (mesma regra do item do menu).
+    var profiles = navItem('profiles');
+    var btn = sheet.querySelector('[data-go="profiles"]');
+    if (btn) btn.style.display = (profiles && !profiles.classList.contains('hidden')) ? '' : 'none';
+    updateMenuState();
+    sheet.classList.remove('hidden');
+    sheetOpen = true;
+  }
+  function closeSheet() {
+    var sheet = document.getElementById('and-more-sheet');
+    if (sheet) sheet.classList.add('hidden');
+    sheetOpen = false;
+  }
+
+  function buildFavHint() {
+    var gridCol = document.getElementById('grid-col');
+    if (!gridCol || document.getElementById('and-fav-hint')) return;
+    var hint = document.createElement('div');
+    hint.id = 'and-fav-hint';
+    hint.className = 'hidden';
+    gridCol.appendChild(hint);
+  }
+
+  function updateMenuState() {
+    var a = app();
+    var section = a && a.Home ? a.Home.section : null;
+    var topName = a && a.Screens && a.Screens.top() ? a.Screens.top().name : null;
+    var more = document.getElementById('nav-more');
+    if (more) {
+      var secondary = section === 'fav' || (a && a.Home && a.Home.globalSearch) ||
+        topName === 'settings' || topName === 'profiles' || topName === 'privacy';
+      more.classList.toggle('active', !!secondary && topName === 'home' || topName === 'settings' || topName === 'profiles');
+    }
+    var favSub = document.querySelector('.and-sheet-sub[data-sub="fav"]');
+    if (favSub) {
+      favSub.textContent = premiumActive()
+        ? 'Sincronizados com a Conta Aura Premium'
+        : 'Só neste aparelho (sem Premium)';
+    }
+    var hint = document.getElementById('and-fav-hint');
+    if (hint) {
+      var show = portraitMode() && topName === 'home' && section === 'fav';
+      hint.classList.toggle('hidden', !show);
+      if (show) {
+        hint.textContent = premiumActive()
+          ? 'Favoritos e progresso sincronizados com a Conta Aura Premium.'
+          : 'Favoritos e progresso só neste aparelho. Para acompanhar entre TV e celular, entre na Conta Aura com Premium ativo.';
+      }
+    }
+    // Busca global: a base não marca o item Buscar como ativo no trilho.
+    var searching = topName === 'home' && a && a.Home && a.Home.globalSearch;
+    var searchItem = document.querySelector('.nav-item[data-section="search"]');
+    if (searchItem) searchItem.classList.toggle('active', !!searching);
+    if (searching) {
+      var items = document.querySelectorAll('#sidebar .nav-item.active');
+      for (var i = 0; i < items.length; i++) {
+        if (items[i] !== searchItem && items[i].id !== 'nav-more') {
+          items[i].classList.remove('active');
+        }
+      }
+    }
+    document.body.classList.toggle('and-fav-section', section === 'fav');
+  }
+
+  // =====================================================================
+  // Player nativo Media3 via proxy do <video>
+  // =====================================================================
+  function installNativePlayerProxy() {
+    var b = bridge();
+    var v = document.getElementById('video');
+    if (!b || !v) return; // sem ponte (QA web): mantém o <video> HTML5
+    document.body.classList.add('and-native-player');
+
+    var st = {
+      src: '', position: 0, duration: NaN, buffered: 0,
+      paused: true, seeking: false, ended: false, error: null, wantPlay: false
+    };
+    var audioTracks = [], textTracks = [];
+    var trackListeners = [];
+    [audioTracks, textTracks].forEach(function (list) {
+      list.addEventListener = function (ev, fn) { if (ev === 'addtrack') trackListeners.push(fn); };
+      list.removeEventListener = function () {};
+    });
+
+    function dispatch(type) {
+      var e;
+      try { e = new Event(type); } catch (err) {
+        e = document.createEvent('Event'); e.initEvent(type, false, false);
+      }
+      v.dispatchEvent(e);
+    }
+
+    function makeTrack(t, kind, index) {
+      var track = {kind: kind, language: t.language || '', label: t.label || '',
+                   _selected: !!t.selected, _index: index};
+      if (kind === 'subtitles') {
+        Object.defineProperty(track, 'mode', {
+          get: function () { return track._selected ? 'showing' : 'disabled'; },
+          set: function (mode) {
+            if (mode === 'showing') b.playerSelectSubtitle(track._index);
+            else if (track._selected) b.playerSelectSubtitle(-1);
+          }
+        });
+      } else {
+        Object.defineProperty(track, 'enabled', {
+          get: function () { return track._selected; },
+          set: function (on) { if (on) b.playerSelectAudio(track._index); }
+        });
+      }
+      return track;
+    }
+
+    function rebuildTracks(list, items, kind) {
+      list.length = 0;
+      (items || []).forEach(function (t, i) { list.push(makeTrack(t, kind, i)); });
+    }
+
+    window.__AuraNativePlayerEvent = function (o) {
+      if (!o) return;
+      if (typeof o.position === 'number') st.position = o.position;
+      if (o.duration === null) st.duration = NaN;
+      else if (typeof o.duration === 'number') st.duration = o.duration;
+      if (typeof o.buffered === 'number') st.buffered = o.buffered;
+      if (typeof o.paused === 'boolean') st.paused = o.paused;
+      if (typeof o.ended === 'boolean') st.ended = o.ended;
+      if (o.errorCode) st.error = {code: o.errorCode};
+      if (o.type === 'tracks') {
+        rebuildTracks(audioTracks, o.audio, 'audio');
+        rebuildTracks(textTracks, o.subtitles, 'subtitles');
+        trackListeners.slice().forEach(function (fn) { try { fn(); } catch (e) {} });
+        return;
+      }
+      if (o.type === 'state') return;
+      if (o.type === 'playing') { st.paused = false; st.error = null; }
+      if (o.type === 'pause' && st.wantPlay && !st.ended) return; // buffering não é pausa
+      if (o.type === 'seeked') st.seeking = false;
+      if (o.type === 'ended') { st.ended = true; st.paused = true; }
+      dispatch(o.type);
+    };
+
+    var origSet = Element.prototype.setAttribute;
+    var origGet = Element.prototype.getAttribute;
+    var origRemove = Element.prototype.removeAttribute;
+    v.setAttribute = function (name, value) {
+      if (name === 'src') { st.src = String(value); st.error = null; st.ended = false; return; }
+      return origSet.call(v, name, value);
+    };
+    v.getAttribute = function (name) {
+      if (name === 'src') return st.src || null;
+      return origGet.call(v, name);
+    };
+    v.removeAttribute = function (name) {
+      if (name === 'src') { st.src = ''; return; }
+      return origRemove.call(v, name);
+    };
+
+    Object.defineProperties(v, {
+      currentTime: {
+        get: function () { return st.position; },
+        set: function (t) {
+          st.position = t; st.seeking = true; dispatch('seeking');
+          b.playerSeek(t);
+        }
+      },
+      duration: {get: function () { return st.duration; }},
+      paused: {get: function () { return st.paused; }},
+      seeking: {get: function () { return st.seeking; }},
+      ended: {get: function () { return st.ended; }},
+      error: {get: function () { return st.error; }},
+      buffered: {get: function () {
+        return {length: st.buffered > 0 ? 1 : 0,
+                start: function () { return 0; },
+                end: function () { return st.buffered; }};
+      }},
+      audioTracks: {get: function () { return audioTracks; }},
+      textTracks: {get: function () { return textTracks; }}
+    });
+
+    v.load = function () {
+      if (st.src) { st.error = null; b.playerLoad(st.src); }
+      else { st.position = 0; st.duration = NaN; b.playerStop(); }
+    };
+    v.play = function () {
+      st.wantPlay = true;
+      b.playerPlay();
+      return Promise.resolve();
+    };
+    v.pause = function () {
+      st.wantPlay = false;
+      b.playerPause();
+    };
+
+    // Estilo de legenda escolhido na base web -> legenda nativa.
+    function syncSubtitleStyle() {
+      var size = v.classList.contains('sub-size-pequena') ? 'pequena'
+        : v.classList.contains('sub-size-grande') ? 'grande' : 'normal';
+      if (b.playerSetSubtitleStyle) {
+        b.playerSetSubtitleStyle(size, !v.classList.contains('sub-nobg'));
+      }
+    }
+    if (window.MutationObserver) {
+      new MutationObserver(syncSubtitleStyle).observe(v, {
+        attributes: true, attributeFilter: ['class']
+      });
+    }
+    syncSubtitleStyle();
+  }
+
+  function buildPlayerBackButton() {
+    var ctrls = document.querySelector('#p-osd .p-ctrls');
+    if (!ctrls || document.getElementById('p-back')) return;
+    var btn = document.createElement('div');
+    btn.id = 'p-back';
+    btn.className = 'pbtn txt focusable';
+    btn.setAttribute('data-fid', 'p-back');
+    btn.textContent = '← Voltar';
+    btn._action = function () {
+      var a = app();
+      if (a && a.Player) a.Player.close();
+    };
+    ctrls.insertBefore(btn, ctrls.firstChild);
+  }
+
+  // =====================================================================
+  // Estado do player / orientação
+  // =====================================================================
   function syncPlayerState() {
     var el = document.getElementById('screen-player');
     var active = !!(el && el.classList.contains('active'));
-    if (active === playerActive) return;
-    playerActive = active;
-    try {
-      if (window.AuraAndroid && AuraAndroid.setPlayerActive) {
-        AuraAndroid.setPlayerActive(active);
-      }
-    } catch (e) {}
-    classify();
+    if (active !== playerActive) {
+      playerActive = active;
+      try {
+        if (window.AuraAndroid && AuraAndroid.setPlayerActive) {
+          AuraAndroid.setPlayerActive(active);
+        }
+      } catch (e) {}
+      classify();
+    }
+    updateMenuState();
   }
 
+  // =====================================================================
+  // Botão Voltar (celular/tablet): máquina de estados previsível.
+  // Na TV mantém o comportamento D-pad da base web.
+  // =====================================================================
+  function repairMenus() {
+    classify();
+    var sidebar = document.getElementById('sidebar');
+    if (sidebar) sidebar.classList.remove('expanded');
+    var selectedCat = document.querySelector('#cat-list .cat-item.selected');
+    if (selectedCat && selectedCat.scrollIntoView) {
+      try { selectedCat.scrollIntoView({block: 'nearest', inline: 'nearest'}); } catch (e) {}
+    }
+    var activeNav = document.querySelector('#sidebar .nav-item.active');
+    if (activeNav && activeNav.scrollIntoView) {
+      try { activeNav.scrollIntoView({block: 'nearest', inline: 'nearest'}); } catch (e) {}
+    }
+    setTimeout(classify, 60);
+    setTimeout(classify, 380);
+  }
+
+  // Capture: a base web também escuta keydown em capture no document e
+  // trataria o Voltar uma segunda vez (player->home pulando o detalhe,
+  // modal de sair abrindo/fechando). Como android.js carrega antes de
+  // app.js, este handler roda primeiro e barra o da base quando trata.
+  document.addEventListener('keydown', function (ev) {
+    if (ev.keyCode !== 27) return;
+    var a = app();
+    if (!a) return;
+    if (sheetOpen) {
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      closeSheet();
+      return;
+    }
+    if (a.Modal && a.Modal.open) return; // modal fecha pela base web
+    var top = a.Screens.top();
+    var name = top && top.name;
+
+    if (name === 'player') {
+      var next = document.getElementById('p-next');
+      if (next && !next.classList.contains('hidden')) return; // cancela contagem
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      a.Player.close();
+      setTimeout(repairMenus, 60);
+      return;
+    }
+    if (isTv()) return; // TV: Voltar D-pad da base web
+
+    if (name === 'detail' || name === 'settings' || name === 'privacy') {
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      a.Screens.back();
+      setTimeout(repairMenus, 60);
+      return;
+    }
+    if (name === 'profiles') {
+      if (a.ProfileScreen.mode !== 'choose') return; // volta p/ escolher
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      if (a.Screens.stack.length > 1) a.Screens.back();
+      else a.Screens.replace('home');
+      setTimeout(repairMenus, 60);
+      return;
+    }
+    if (name === 'home') {
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      var Home = a.Home;
+      var search = document.getElementById('search-input');
+      if (search && search.value) {
+        Home.clearSearch();
+        if (search.blur) search.blur();
+        if (Home.globalSearch) {
+          Home.grid.setItems([], 'poster');
+          Home.showState('empty', 'Digite para buscar em filmes, séries e canais.');
+        } else Home.loadItems(false);
+        repairMenus();
+        return;
+      }
+      if (Home.globalSearch) { Home.closeGlobalSearch(); repairMenus(); return; }
+      if (Home.view === 'browse' && Home.browseFromRows) { Home.closeBrowse(); repairMenus(); return; }
+      if (Home.section !== 'home') { Home.setSection('home', true); repairMenus(); return; }
+      a.askExit();
+      return;
+    }
+    // login e demais: base web (confirmar sair)
+  }, true);
+
+  // =====================================================================
+  // Inicialização / viewport / foco de campo
+  // =====================================================================
+  buildMoreMenu();
+  buildFavHint();
+  buildPlayerBackButton();
+  installNativePlayerProxy();
   classify();
   syncPlayerState();
   if (window.MutationObserver) {
@@ -100,9 +492,6 @@
   }
   setInterval(syncPlayerState, 300);
 
-  // Resize cobre rotação, fold/unfold e teclado (adjustResize);
-  // visualViewport cobre o teclado quando a janela não redimensiona.
-  // Sem reload: só variáveis/classes mudam, o estado fica intacto.
   window.addEventListener('resize', classify);
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', classify);
@@ -110,7 +499,7 @@
   }
   window.addEventListener('orientationchange', function () {
     setTimeout(classify, 60);
-    setTimeout(classify, 350);
+    setTimeout(classify, 380);
   });
   window.addEventListener('load', classify);
 
@@ -120,6 +509,8 @@
       subs[i].textContent = subs[i].textContent.replace('nesta TV', 'neste aparelho');
     }
   }
+  var settingsNav = navItem('settings');
+  if (settingsNav) settingsNav.setAttribute('aria-label', 'Configurações');
 
   window.close = function () {
     try { if (window.AuraAndroid) AuraAndroid.exit(); } catch (e) {}
@@ -132,7 +523,7 @@
       try { if (window.AuraAndroid) AuraAndroid.setInputFocused(true); } catch (e) {}
       setTimeout(classify, 80);
       setTimeout(function () {
-        try { t.scrollIntoView({ block: 'center' }); } catch (e) {}
+        try { t.scrollIntoView({block: 'center'}); } catch (e) {}
       }, 320);
     }
   }, true);
@@ -146,46 +537,71 @@
   }, true);
 
   function sendKey(code) {
-    var e = new KeyboardEvent('keydown', { key: '', bubbles: true, cancelable: true });
-    Object.defineProperty(e, 'keyCode', { value: code });
-    Object.defineProperty(e, 'which', { value: code });
+    var e = new KeyboardEvent('keydown', {key: '', bubbles: true, cancelable: true});
+    Object.defineProperty(e, 'keyCode', {value: code});
+    Object.defineProperty(e, 'which', {value: code});
     document.dispatchEvent(e);
   }
 
-  // Deslizar = mover o foco na direção do gesto (como as setas).
-  var startX = 0, startY = 0, tracking = false;
-  document.addEventListener('touchstart', function (ev) {
-    if (ev.touches.length !== 1) { tracking = false; return; }
-    var t = ev.target;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { tracking = false; return; }
+  // =====================================================================
+  // Toque: arrastar move foco/grade; clique após arrastar é suprimido
+  // (antes, deslizar sobre um card também abria o título no clique).
+  // =====================================================================
+  var drag = null;
+  var suppressClickUntil = 0;
+
+  function inNativeScroll(t) {
     var n = t;
     while (n && n !== document.body) {
       if (n.id === 'cat-list' || n.id === 'd-content' ||
           n.id === 'settings-content' || n.id === 'privacy-content' ||
           n.id === 'profiles-content' || n.id === 'screen-login' ||
-          n.id === 'home-shortcuts' ||
-          (n.classList && (n.classList.contains('d-seasons') || n.classList.contains('modal-box')))) {
-        tracking = false; return;
+          n.id === 'home-shortcuts' || n.id === 'and-more-sheet' ||
+          (n.classList && (n.classList.contains('d-seasons') ||
+                           n.classList.contains('modal-box')))) {
+        return true;
       }
       n = n.parentNode;
     }
-    startX = ev.touches[0].clientX;
-    startY = ev.touches[0].clientY;
-    tracking = true;
-  }, { passive: true });
-  document.addEventListener('touchend', function (ev) {
-    if (!tracking || !ev.changedTouches.length) return;
-    tracking = false;
-    var dx = ev.changedTouches[0].clientX - startX;
-    var dy = ev.changedTouches[0].clientY - startY;
-    var ax = Math.abs(dx), ay = Math.abs(dy);
-    if (Math.max(ax, ay) < 56) return;
-    if (ax > ay) sendKey(dx < 0 ? 39 : 37);
-    else sendKey(dy < 0 ? 40 : 38);
-  }, { passive: true });
+    return false;
+  }
 
-  // Toque na área livre do player abre o OSD (equivale ao OK).
+  document.addEventListener('touchstart', function (ev) {
+    if (ev.touches.length !== 1) { drag = null; return; }
+    var t = ev.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { drag = null; return; }
+    if (inNativeScroll(t)) { drag = null; return; }
+    drag = {
+      x: ev.touches[0].clientX, y: ev.touches[0].clientY,
+      accX: 0, accY: 0, moved: false
+    };
+  }, {passive: true});
+
+  document.addEventListener('touchmove', function (ev) {
+    if (!drag || ev.touches.length !== 1) return;
+    var x = ev.touches[0].clientX, y = ev.touches[0].clientY;
+    var dx = x - drag.x, dy = y - drag.y;
+    drag.x = x; drag.y = y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+    drag.accX += dx; drag.accY += dy;
+    var stepX = 56, stepY = 64;
+    while (drag.accX <= -stepX) { sendKey(39); drag.accX += stepX; }
+    while (drag.accX >= stepX) { sendKey(37); drag.accX -= stepX; }
+    while (drag.accY <= -stepY) { sendKey(40); drag.accY += stepY; }
+    while (drag.accY >= stepY) { sendKey(38); drag.accY -= stepY; }
+  }, {passive: true});
+
+  document.addEventListener('touchend', function () {
+    if (drag && drag.moved) suppressClickUntil = Date.now() + 450;
+    drag = null;
+  }, {passive: true});
+
   document.addEventListener('click', function (ev) {
+    if (Date.now() < suppressClickUntil) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
     var player = document.getElementById('screen-player');
     if (!player || !player.classList.contains('active')) return;
     var t = ev.target;
@@ -194,5 +610,5 @@
       t = t.parentNode;
     }
     sendKey(13);
-  }, false);
+  }, true);
 })();

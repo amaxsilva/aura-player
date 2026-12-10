@@ -28,7 +28,12 @@ tocada por nada desta pasta: a camada Android é isolada em `android/`.
 app/                        base web canônica (LG/webOS) — NÃO alterada
 android/
   build-apk.sh              gera o APK (aapt2 + javac + d8 + zipalign + apksigner)
+  settings.gradle / build.gradle / app/build.gradle
+                            projeto Gradle/Android Studio equivalente
   tools/sync-web.py         copia app/ p/ os assets e injeta a camada Android
+  tools/fetch-deps.sh       baixa Media3/AndroidX (versões fixas) p/ android/.deps
+  tools/check-samples.sh    valida amostras HLS/TS/MP4/MKV/HEVC nos parsers Media3
+  e2e/                      harness ponta a ponta (mock Xtream + navegador headless)
   web-overlay/
     android.css             responsivo portrait + amplia texto/toque
     android.js              classifica aparelho, viewport, player, gestos, ponte
@@ -39,8 +44,10 @@ android/
     assets/www/             GERADO pelo sync-web.py (não versionado)
 ```
 
-- **Activity única em Java puro** (sem AndroidX/Gradle): um `WebView` em tela
-  cheia carrega `file:///android_asset/www/index.html`.
+- **Activity única em Java** com **Media3/ExoPlayer 1.4.1** (v4): um
+  `PlayerView` nativo fica atrás do `WebView` transparente, que carrega
+  `file:///android_asset/www/index.html` e desenha toda a interface/OSD.
+  A base LG continua com o player HTML5 dela; só o Android usa o nativo.
 - O `sync-web.py` copia `index.html`, `styles.css`, `app.js` e `assets/` de
   `app/`, troca o viewport fixo 1920×1080 por `width=device-width` e injeta
   `android.css`/`android.js`. Nenhum arquivo de `app/` é modificado.
@@ -49,10 +56,16 @@ android/
   progresso persistem), autoplay de vídeo sem gesto, conteúdo misto e HTTP
   liberados de forma consciente (ver "HTTP"), vídeo em tela cheia via
   `WebChromeClient`, tela sempre acesa durante o uso.
-- **Ponte nativa mínima** (`window.AuraAndroid`): `exit()` (o `window.close()`
-  da base web vira sair do app), `setInputFocused()` (pausa a interceptação
-  de teclas enquanto o teclado virtual está aberto), `isTv()` e
-  `setPlayerActive()` (estado real da tela de reprodução, para orientação).
+- **Ponte nativa** (`window.AuraAndroid`): `exit()`, `setInputFocused()`
+  (teclado virtual), `isTv()`, `setPlayerActive()` (orientação) e o player:
+  `playerLoad(url)`, `playerPlay/Pause/Seek/Stop`, `playerSelectAudio(i)`,
+  `playerSelectSubtitle(i)` (-1 desliga) e `playerSetSubtitleStyle()`.
+  O nativo reporta estado por `window.__AuraNativePlayerEvent(...)`
+  (posição, duração, buffer, pausa, fim, ao vivo, faixas e erro) **sem
+  incluir URL nem credenciais** no payload. No JavaScript, um proxy do
+  `<video>` traduz esses eventos para os que a base web já entende, então
+  progresso/Continuar assistindo, próximo episódio, zapping e OSD seguem
+  o mesmo código da LG.
 - **Orientação dinâmica:** sem `screenOrientation` fixo no manifesto. A
   Activity detecta TV por UiMode television, Leanback, feature de TV ou
   TV Box sem touchscreen com D-pad (celular comum nunca entra nisso) e
@@ -67,9 +80,26 @@ android/
   mídia play/pause/stop/FF/RW (415/19/179/413/417/412), canal +/− e
   PageUp/Down (33/34), números 0–9 (troca de canal digitando) e botões
   coloridos (403–406).
-- **Toque:** tocar ativa itens (a base já trata clique), deslizar move o foco
-  na direção do gesto (listas, grades e categorias) e tocar na área livre do
-  player abre o OSD, como o OK do controle.
+- **Toque:** tocar ativa itens, arrastar move o foco/grade em passos
+  proporcionais (clique após arrastar é suprimido) e tocar na área livre do
+  player abre o OSD, como o OK do controle. O OSD ganhou botão "← Voltar".
+- **Menu mobile (v4):** em portrait estreito a barra inferior tem só os
+  itens primários que cabem sem corte — **Início, Filmes, Séries, TV ao
+  vivo e Mais** (5 colunas iguais). Buscar, Favoritos, Perfis (quando
+  Premium) e Configurações ficam na folha **Mais**, com alvos grandes.
+  Fold aberto/tablet/TV mantêm o trilho lateral completo. Item ativo em
+  tinta teal; foco de D-pad é contorno, sem o branco cheio que confundia.
+- **Voltar (v4):** máquina de estados na camada Android — folha Mais fecha;
+  player volta ao detalhe/lista (painel de próximo episódio só cancela a
+  contagem); detalhe/configurações/perfis voltam à tela anterior
+  preservando categoria/scroll; seção volta ao Início; no Início, pede
+  confirmação para sair. Com teclado aberto, o primeiro Voltar fecha o
+  teclado. Após voltar, os menus são reparados/reclassificados para nunca
+  ficarem deslocados ou cortados.
+- **Favoritos locais vs sincronizados:** sem login na Conta Aura com
+  Premium ativo, favoritos e progresso ficam **só neste aparelho** (a
+  folha Mais e a tela Favoritos dizem isso); com Premium ativo, eles
+  acompanham entre TV e celular. O modelo comercial não muda.
 
 ### Responsivo fluido em 100% da tela (sem palco fixo)
 
@@ -109,8 +139,13 @@ a viewport inteira em todas.
 - **JDK 17** (ex.: Eclipse Temurin) — variável `JAVA_HOME`.
 - **Android SDK** com `platforms;android-34` e `build-tools;34.0.0` —
   variável `ANDROID_HOME` (ou `ANDROID_SDK_ROOT`).
-- **Python 3** (para o `sync-web.py`) e `zip` no PATH.
-- Não precisa de Gradle nem Android Studio para o APK de teste.
+- **Python 3** (para o `sync-web.py`), `curl`, `zip` e `unzip` no PATH.
+- Não precisa de Gradle nem Android Studio para o APK de teste: o
+  `build-apk.sh` baixa as dependências oficiais (Google Maven/Maven
+  Central, versões fixas iguais às do `app/build.gradle`) para
+  `android/.deps/` (não versionado) e monta com aapt2/javac/d8.
+  Quem preferir pode abrir a pasta `android/` no Android Studio
+  (Gradle + AGP 8.5.2, Media3 1.4.1).
 
 Instalação típica do SDK (com Android Studio ou command-line tools):
 
@@ -122,12 +157,13 @@ sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
 ```bash
 cd android
-./build-apk.sh                                  # gera android/build/Aura_Player_Android_2.0.1_teste_v3.apk
-./build-apk.sh ~/Downloads/Aura_Player_Android_2.0.1_teste_v3.apk
+./build-apk.sh                                  # gera android/build/Aura_Player_Android_2.0.1_teste_v4.apk
+./build-apk.sh ~/Downloads/Aura_Player_Android_2.0.1_teste_v4.apk
 ```
 
-O script: sincroniza a base web, compila recursos/manifesto com `aapt2`,
-compila o Java com `javac`, gera o dex com `d8`, alinha com `zipalign` e
+O script: sincroniza a base web, baixa as dependências Media3/AndroidX,
+compila recursos/manifesto (app + bibliotecas) com `aapt2`, compila o Java
+com `javac`, gera o dex multidex com `d8`, alinha com `zipalign` e
 assina com `apksigner`. Na primeira execução ele cria `android/debug.keystore`
 (chave de debug local, **não versionada**). No fim ele imprime a verificação
 de assinatura, o `aapt dump badging`, tamanho e SHA-256.
@@ -149,7 +185,7 @@ de assinatura, o `aapt dump badging`, tamanho e SHA-256.
 ### Celular/tablet/TV via adb
 
 ```bash
-adb install -r Aura_Player_Android_2.0.1_teste_v3.apk
+adb install -r Aura_Player_Android_2.0.1_teste_v4.apk
 adb shell am start -n com.amaxsilva.aura.player/.MainActivity
 ```
 
@@ -159,7 +195,7 @@ adb shell am start -n com.amaxsilva.aura.player/.MainActivity
   rede na TV, depois:
   ```bash
   adb connect IP_DA_TV:5555
-  adb install -r Aura_Player_Android_2.0.1_teste_v3.apk
+  adb install -r Aura_Player_Android_2.0.1_teste_v4.apk
   ```
 - **Manual:** copie o APK para um pendrive, abra com um gerenciador de
   arquivos na TV e instale (permita fontes desconhecidas se pedir).
@@ -194,27 +230,43 @@ adb shell am start -n com.amaxsilva.aura.player/.MainActivity
 8. **Premium (opcional):** login da Conta Aura Premium e sincronização
    funcionam como na LG (mesmo Supabase), respeitando os 3 perfis.
 
+## Testes automatizados (v4)
+
+| Suíte | Como rodar | O que cobre |
+|---|---|---|
+| Base web | `npm test` (raiz) | 59 testes da base canônica (LG/Android) |
+| E2E Android | `cd android/e2e && node run.cjs` | Mock Xtream local + stub da ponte nativa em navegador headless: login, menu inferior/Mais, trilho largo, geometria sem corte/sobreposição, busca/categorias, detalhe/favoritar, reproduzir filme/episódio/canal (URL, posição, pausa/retomada/seek, faixas, fim, Voltar), erro+retry, Voltar em cada nível, resize 360×800, 412×915, Fold 344×882 e 820×900, tablet 800×1280, TV 1920×1080. Screenshots em `android/e2e/shots/` |
+| Amostras Media3 | `bash android/tools/check-samples.sh` | Gera amostras locais (ffmpeg) HLS, TS, MP4, MKV e HEVC/MP4 e confirma que os parsers do Media3 as reconhecem (container/playlist; decodificação de codec depende do aparelho) |
+| Unitário JVM | `android/app/src/test/.../PlayerFormatTest.java` | Detecção de formato por URL e tradução de códigos de erro |
+| Instrumentado | `android/app/src/androidTest/...` | Lança a Activity e testa detecção de formato — exige emulador/aparelho |
+
+Limite honesto: neste ambiente não há emulador Android (sem KVM), então o
+E2E valida a camada web/ponte com player nativo simulado e as amostras
+validam os parsers reais do Media3 na JVM; a decodificação no aparelho e
+no serviço real só o teste no Z Fold/TV Box confirma.
+
 ## Limitações conhecidas
 
 ### Codecs, HLS e TS (importante)
 
-A reprodução usa o **player HTML5 do WebView** (Chromium do aparelho), não o
-ExoPlayer/Media3. Na prática:
+Desde a v4 a reprodução usa o **Media3/ExoPlayer nativo**, não o player
+HTML5 do WebView (que recusava formatos comuns de serviço, ex. TS puro).
+O tipo é detectado pela extensão (`.m3u8` HLS, `.mpd` DASH, `.ts/.m2ts/.mts`
+MPEG-TS, `.mkv` Matroska, `.mp4/.m4v/.mov`, `.webm`, `.mp3`, `.aac`) e,
+sem extensão conhecida, o Media3 fareja o conteúdo. HTTP/cleartext e
+redirects (inclusive entre protocolos) são aceitos, como exige o servidor
+do próprio usuário. Live e VOD, pausa/retomada/seek, faixas de áudio e
+legenda (quando o stream traz) e erro com retry funcionam pelo mesmo OSD.
 
-- **HLS (.m3u8)** — o formato principal do app (TV ao vivo tenta `.m3u8`
-  primeiro): o WebView do Android reproduz HLS nativamente na maioria dos
-  aparelhos atuais. A demonstração usa HLS público e é o primeiro teste.
-- **MPEG-TS (.ts)** — o app tenta `.ts` como alternativa quando o `.m3u8`
-  falha, mas o WebView **geralmente não reproduz TS puro**. Se o serviço só
-  entregar TS, o canal pode não abrir no Android mesmo funcionando na LG.
-- **MP4/WebM** com H.264/AAC: ok. **MKV, HEVC/H.265, AC3/DTS, AV1** dependem
-  do aparelho/WebView e frequentemente **não** tocam. Legendas embutidas e
-  múltiplas faixas de áudio seguem a mesma limitação da base web.
-- Se os testes mostrarem que TS/HEVC são necessários, o próximo passo é uma
-  ponte **Media3/ExoPlayer** nativa por trás da mesma interface (o ExoPlayer
-  lida com HLS/TS/MP4 e codecs do aparelho de forma muito mais ampla). Isso
-  foi deixado fora deste primeiro APK para priorizar um teste funcional
-  rápido, sem quebrar a base LG.
+- **Containers/formatos:** HLS, DASH, MPEG-TS puro, MP4, MKV e WebM
+  progressivos são abertos pelo Media3.
+- **Codecs dependem do aparelho:** H.264/AAC tocam em praticamente tudo;
+  **HEVC/H.265, AV1, AC3/E-AC3 e DTS só tocam se o aparelho tiver decoder**
+  (hardware ou sistema) para eles. Sem decoder, o erro é de decodificação
+  e nenhum player resolve — não é promessa universal.
+- Erros são traduzidos para mensagens úteis (rede, formato/codec ou
+  conteúdo indisponível) com opção de tentar de novo, sem expor a URL
+  nem as credenciais do serviço.
 
 ### HTTP
 
@@ -257,7 +309,8 @@ Publicar na Play Store exige mais do que este APK:
 ## Estrutura de pastas
 
 Ver "Arquitetura" acima. Arquivos **gerados e não versionados**:
-`android/build/`, `android/debug.keystore`, `*.apk`/`*.aab` e
+`android/build/`, `android/.deps/`, `android/.gradle/`,
+`android/debug.keystore`, `*.apk`/`*.aab`, `android/e2e/shots/` e
 `android/app/src/main/assets/www/` (cópia da base web; a fonte é `../app`).
 Os PNGs de ícone/banner em `res/` são versionados; se o conector de envio não
 aceitar binários, eles podem ser regenerados a partir de `marca/` e
@@ -273,13 +326,14 @@ marca transparente centralizada em 300px, banner 320×180 do splash).
 - **App não aparece na TV** — confirme que instalou nesta TV (adb connect no
   IP certo) e procure na fileira de apps; o manifesto declara
   `LEANBACK_LAUNCHER` e banner.
-- **Canal não abre, mas abre na LG** — provável formato: serviço entregando
-  só `.ts`/HEVC (ver limitações). Teste a demonstração: se ela toca, o
-  player está ok e o problema é o formato do serviço.
+- **Canal não abre, mas abre na LG** — na v4 (Media3) TS/HLS/MKV abrem;
+  se ainda falhar, provável codec sem decoder no aparelho (HEVC/AC3/DTS)
+  ou servidor fora do ar. Teste a demonstração: se ela toca, o player
+  está ok.
 - **App abre horizontal no celular** — instale o APK v2 ou mais recente;
   a v1 forçava paisagem.
-- **App ocupa só parte da tela (Fold/tablet)** — instale o APK v3 ou mais
-  recente (`Aura_Player_Android_2.0.1_teste_v3.apk`); a v2 usava palco
+- **App ocupa só parte da tela (Fold/tablet)** — instale o APK v4 ou mais
+  recente (`Aura_Player_Android_2.0.1_teste_v4.apk`); a v2 usava palco
   fixo escalado, que não preenchia telas quase quadradas.
 - **TV Box abre vertical** — ela não se declarou como TV (sem Leanback/
   UiMode television e com touchscreen declarado); anote modelo/Android
@@ -291,6 +345,6 @@ marca transparente centralizada em 300px, banner 320×180 do splash).
 - **Teclado não abre / D-pad digita no campo** — toque no campo para focar;
   com campo focado o nativo para de interceptar teclas. Na TV, use o teclado
   virtual com o controle.
-- **Vídeo sem som ou tela preta com som** — codec de áudio/vídeo não
-  suportado pelo WebView do aparelho (ex.: AC3/HEVC); teste outro título/
-  formato.
+- **Vídeo sem som ou tela preta com som** — codec de áudio/vídeo sem
+  decoder no aparelho (ex.: AC3/DTS/HEVC); teste outro título/formato ou
+  outra faixa de áudio no OSD.
