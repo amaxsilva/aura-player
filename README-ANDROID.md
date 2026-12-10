@@ -31,7 +31,7 @@ android/
   tools/sync-web.py         copia app/ p/ os assets e injeta a camada Android
   web-overlay/
     android.css             responsivo portrait + amplia texto/toque
-    android.js              classifica aparelho, palco, player, gestos, ponte
+    android.js              classifica aparelho, viewport, player, gestos, ponte
   app/src/main/
     AndroidManifest.xml     launcher celular + Leanback TV, banner, permissões
     java/com/amaxsilva/aura/player/MainActivity.java
@@ -71,28 +71,38 @@ android/
   na direção do gesto (listas, grades e categorias) e tocar na área livre do
   player abre o OSD, como o OK do controle.
 
-### Responsivo de verdade (não só encolher)
+### Responsivo fluido em 100% da tela (sem palco fixo)
 
-A base web desenha num palco de 1920×1080. Numa TV e no player isso é o
-ideal; na navegação de celular/tablet a camada Android usa um **palco
-portrait próprio de 1080×1920** e reorganiza as telas dentro dele (não é o
-palco landscape apenas encolhido): login empilhado e confortável com
-teclado, menu como barra inferior de toque, hero compacto + fileiras,
-categorias em faixa horizontal rolável sobre a grade, busca no topo,
-detalhes/episódios, favoritos, perfis e configurações com rolagem natural
-por toque, texto/alvos legíveis e sem cortes horizontais.
+A v2 usava um palco lógico fixo escalado; num Galaxy Z Fold aberto (tela
+quase quadrada) isso virava uma faixa ancorada à esquerda com área preta
+à direita e embaixo. A v3 remove o palco: `#app` e as telas ocupam
+**100% da largura e altura reais do WebView** em qualquer proporção, com
+tamanhos em `clamp()`/`vw`/`vh`, breakpoints por largura e variáveis
+`--app-w`/`--app-h` vindas do `visualViewport` (reagem na hora a
+fold/unfold, rotação e teclado, sem reload nem perda de estado). Fundo
+da interface cobre a viewport inteira; conteúdo largo tem largura
+máxima centralizada, nunca ancorada num canto.
 
 | Classe | Quando | O que muda |
 |---|---|---|
-| `.and-tv` | Android TV/TV Box | Nada: layout original 1920×1080, sempre landscape |
-| `.and-portrait` | celular/tablet fora do player | Palco 1080×1920 reorganizado (acima) |
-| `.and-tablet` | menor lado > 500px CSS | Tipografia e alvos ampliados moderadamente |
-| `.and-phone` | menor lado ≤ 500px CSS | Tipografia e alvos ampliados fortemente |
+| `.and-tv` | Android TV/TV Box | Landscape sempre, menu lateral, layout fluido |
+| `.and-portrait` | celular/tablet fora do player | Login centralizado/rolável, hero compacto, categorias em faixa rolável |
+| `.and-portrait` estreito (<700px) | celular, Fold fechado | Menu como barra inferior de toque |
+| `.and-portrait.and-wide` (≥700px) | Fold aberto, tablet | Trilho lateral com rótulos, login em duas colunas ≥900px |
 | `.and-player` | reprodução ativa | Landscape fullscreen, OSD tocável |
+| `.and-keyboard` | campo focado | Login rolável na altura útil, campo trazido ao centro |
 
-O palco é **centralizado** quando a tela não é exatamente 16:9. Com o
-teclado aberto no portrait, a escala passa a ser pela largura para o login
-não encolher junto com a altura útil.
+Cards de fileiras/grade usam `--card-zoom` calculado pela largura real:
+a largura visual do card fica proporcional à tela e o número de colunas
+recalcula sozinho (celular estreito, Fold aberto e TV têm colunas
+diferentes, sem cortes). Com o teclado aberto, a altura útil
+(`visualViewport`) encolhe o app e o formulário continua visível e
+rolável, sem encolher para um canto.
+
+Matriz de telas conferida em QA visual headless (login, home e grade):
+360×800, 412×915, Fold fechado 344×882, Fold aberto 820×900 e 900×820,
+tablet 800×1280 e 1280×800, TV 1920×1080 e 1280×720 — app preenchendo
+a viewport inteira em todas.
 
 ## Requisitos para gerar o APK
 
@@ -112,8 +122,8 @@ sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
 ```bash
 cd android
-./build-apk.sh                                  # gera android/build/Aura_Player_Android_2.0.1_teste_v2.apk
-./build-apk.sh ~/Downloads/Aura_Player_Android_2.0.1_teste_v2.apk
+./build-apk.sh                                  # gera android/build/Aura_Player_Android_2.0.1_teste_v3.apk
+./build-apk.sh ~/Downloads/Aura_Player_Android_2.0.1_teste_v3.apk
 ```
 
 O script: sincroniza a base web, compila recursos/manifesto com `aapt2`,
@@ -139,7 +149,7 @@ de assinatura, o `aapt dump badging`, tamanho e SHA-256.
 ### Celular/tablet/TV via adb
 
 ```bash
-adb install -r Aura_Player_Android_2.0.1_teste_v2.apk
+adb install -r Aura_Player_Android_2.0.1_teste_v3.apk
 adb shell am start -n com.amaxsilva.aura.player/.MainActivity
 ```
 
@@ -149,7 +159,7 @@ adb shell am start -n com.amaxsilva.aura.player/.MainActivity
   rede na TV, depois:
   ```bash
   adb connect IP_DA_TV:5555
-  adb install -r Aura_Player_Android_2.0.1_teste_v2.apk
+  adb install -r Aura_Player_Android_2.0.1_teste_v3.apk
   ```
 - **Manual:** copie o APK para um pendrive, abra com um gerenciador de
   arquivos na TV e instale (permita fontes desconhecidas se pedir).
@@ -266,8 +276,11 @@ marca transparente centralizada em 300px, banner 320×180 do splash).
 - **Canal não abre, mas abre na LG** — provável formato: serviço entregando
   só `.ts`/HEVC (ver limitações). Teste a demonstração: se ela toca, o
   player está ok e o problema é o formato do serviço.
-- **App abre horizontal no celular** — instale o APK v2 ou mais recente
-  (`Aura_Player_Android_2.0.1_teste_v2.apk`); a v1 forçava paisagem.
+- **App abre horizontal no celular** — instale o APK v2 ou mais recente;
+  a v1 forçava paisagem.
+- **App ocupa só parte da tela (Fold/tablet)** — instale o APK v3 ou mais
+  recente (`Aura_Player_Android_2.0.1_teste_v3.apk`); a v2 usava palco
+  fixo escalado, que não preenchia telas quase quadradas.
 - **TV Box abre vertical** — ela não se declarou como TV (sem Leanback/
   UiMode television e com touchscreen declarado); anote modelo/Android
   para ajustar a detecção.

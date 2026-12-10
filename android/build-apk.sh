@@ -12,7 +12,7 @@ set -euo pipefail
 
 ANDROID_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_DIR="$(dirname "$ANDROID_DIR")"
-OUT="${1:-$ANDROID_DIR/build/Aura_Player_Android_2.0.1_teste_v2.apk}"
+OUT="${1:-$ANDROID_DIR/build/Aura_Player_Android_2.0.1_teste_v3.apk}"
 BUILD="$ANDROID_DIR/build"
 KEYSTORE="$ANDROID_DIR/debug.keystore"
 

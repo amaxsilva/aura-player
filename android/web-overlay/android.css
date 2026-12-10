@@ -1,339 +1,571 @@
-/* Aura Player Android — camada responsiva.
-   A base web desenha num palco fixo de 1920x1080 escalado para a tela.
-   Numa TV isso é ideal; num celular em paisagem a escala cai para ~0,35 e
-   o texto/alvos de toque ficariam pequenos demais. Por isso esta camada
-   (só Android, nunca entra no pacote LG) amplia tipografia e alvos de
-   toque conforme a classe do aparelho definida em android.js:
-   .and-tv (sem mudanças), .and-tablet (ampliação moderada) e
-   .and-phone (ampliação forte + login simplificado). */
+/* Aura Player Android — layout fluido em 100% da viewport real.
+   Sem palco fixo: #app/.screen ocupam toda a largura e altura do WebView
+   em qualquer proporção (celular alto, Fold fechado/aberto, tablet,
+   16:9/21:9, TV). Tamanhos usam clamp()/vw/vh e breakpoints por largura;
+   --app-w/--app-h/--card-zoom vêm do android.js (visualViewport).
+   Só entra no APK, nunca no pacote LG. */
 
-html, body { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+:root {
+  --app-w: 100vw;
+  --app-h: 100vh;
+  --card-zoom: 0.6;
+  --pad: clamp(16px, 4vw, 80px);
+  --rail-w: clamp(64px, 5.8vw, 110px);
+  --nav-h: 68px;
+  --hero-h: clamp(240px, 61vh, 660px);
+  --cat-h: clamp(150px, 22vh, 190px);
+  --poster-w: clamp(150px, 17vw, 330px);
+}
+
+html, body {
+  width: 100%; height: 100%; overflow: hidden; background: #07090e;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
 input, textarea { -webkit-user-select: text; user-select: text; }
 
-/* ---------------- Tablet ---------------- */
-body.and-tablet .btn { height: 88px; line-height: 88px; font-size: 36px; padding: 0 48px; }
-body.and-tablet .field input, body.and-tablet .s-input { height: 92px; font-size: 38px; }
-body.and-tablet .field span { font-size: 28px; }
-body.and-tablet .login-h { font-size: 50px; }
-body.and-tablet .login-sub { font-size: 30px; }
-body.and-tablet .login-tag { font-size: 40px; }
-body.and-tablet .status { font-size: 32px; }
-body.and-tablet .nav-item { height: 96px; }
-body.and-tablet .nav-item svg { width: 48px; height: 48px; top: 24px; left: 18px; }
-body.and-tablet .nav-item .lbl { font-size: 36px; line-height: 96px; left: 92px; }
-body.and-tablet #sidebar.expanded { width: 420px; }
-body.and-tablet #hero-title { font-size: 86px; max-height: 182px; }
-body.and-tablet #hero-meta { font-size: 32px; height: 42px; }
-body.and-tablet #hero-plot { font-size: 32px; max-height: 144px; }
-body.and-tablet #hero-kicker { font-size: 27px; height: 36px; }
-body.and-tablet .row-title { font-size: 40px; }
-body.and-tablet .row-count { font-size: 28px; }
-body.and-tablet .cell-name { font-size: 30px; height: 42px; }
-body.and-tablet .home-chip { height: 76px; line-height: 76px; font-size: 32px; padding: 0 38px; }
-body.and-tablet .cat-item { font-size: 33px; padding-top: 22px; padding-bottom: 22px; }
-body.and-tablet .cat-count { font-size: 27px; top: 26px; }
-body.and-tablet #grid-title { font-size: 54px; }
-body.and-tablet #grid-count { font-size: 30px; }
-body.and-tablet #search-input { height: 92px; font-size: 36px; }
-body.and-tablet .top-categories .cat-item { height: 74px; font-size: 32px; line-height: 50px; }
-body.and-tablet .d-title { font-size: 82px; }
-body.and-tablet .d-meta, body.and-tablet .d-plot { font-size: 34px; }
-body.and-tablet .d-line, body.and-tablet .ep-meta, body.and-tablet .ep-plot { font-size: 29px; }
-body.and-tablet .ep-title { font-size: 36px; }
-body.and-tablet .tab { font-size: 34px; padding: 18px 40px; }
-body.and-tablet #settings-content, body.and-tablet #privacy-content { padding: 60px 110px 70px; }
-body.and-tablet .s-title { font-size: 68px; }
-body.and-tablet .s-card h2 { font-size: 40px; }
-body.and-tablet .s-row, body.and-tablet .s-text, body.and-tablet .s-msg { font-size: 31px; }
-body.and-tablet #p-title { font-size: 56px; }
-body.and-tablet #p-sub { font-size: 35px; }
-body.and-tablet .pbtn { height: 100px; min-width: 100px; line-height: 100px; font-size: 33px; }
-body.and-tablet .pbtn.main { height: 118px; min-width: 118px; line-height: 118px; }
-body.and-tablet .pbtn svg { width: 50px; height: 50px; }
-body.and-tablet #p-cur, body.and-tablet #p-dur { font-size: 33px; }
-body.and-tablet .modal-box { width: 1000px; left: 460px; top: 200px; }
-body.and-tablet #modal-title { font-size: 47px; }
-body.and-tablet #modal-text { font-size: 34px; }
-body.and-tablet .toast { font-size: 33px; width: 1100px; margin-left: -550px; }
-body.and-tablet .profiles-title { font-size: 78px; }
-body.and-tablet .profiles-sub { font-size: 34px; }
-body.and-tablet .profile-name { font-size: 39px; }
-body.and-tablet .rows-hint, body.and-tablet .grid-hint { display: none; }
-
-/* ---------------- Celular (paisagem) ---------------- */
-body.and-phone .btn { height: 104px; line-height: 104px; font-size: 42px; padding: 0 52px; border-radius: 52px; }
-body.and-phone .field { margin-bottom: 18px; }
-body.and-phone .field input, body.and-phone .s-input { height: 104px; font-size: 44px; border-radius: 20px; }
-body.and-phone .field span { font-size: 34px; margin-bottom: 8px; }
-body.and-phone .pass-eye { width: 84px; height: 84px; top: 10px; }
-body.and-phone .pass-eye svg { width: 48px; height: 48px; margin: 18px; }
-body.and-phone .login-left { left: 64px; top: 70px; width: 640px; }
-body.and-phone .login-left .aura-logo { width: 130px; height: 130px; }
-body.and-phone .login-left .brand-name { font-size: 64px; }
-body.and-phone .login-tag { font-size: 40px; margin-top: 36px; }
-body.and-phone .login-box { right: 56px; top: 44px; width: 1010px; padding: 44px 52px; }
-body.and-phone .login-h { font-size: 56px; }
-body.and-phone .login-sub { font-size: 36px; margin: 10px 0 26px; }
-body.and-phone .login-actions { margin-top: 24px; }
-body.and-phone .status { font-size: 34px; min-height: 48px; margin-top: 18px; }
-/* Textos longos do rodapé do login saem no celular para caber tudo;
-   continuam em Configurações > Privacidade. */
-body.and-phone .login-box > p:nth-of-type(4),
-body.and-phone .login-box > p:nth-of-type(5) { display: none; }
-
-body.and-phone .nav-item { height: 112px; margin: 8px 14px; }
-body.and-phone .nav-item svg { width: 56px; height: 56px; top: 28px; left: 16px; }
-body.and-phone .nav-item .lbl { font-size: 42px; line-height: 112px; left: 100px; }
-body.and-phone #sidebar.expanded { width: 480px; }
-body.and-phone .nav-items { margin-top: 60px; }
-body.and-phone .nav-logo { height: 110px; padding-top: 34px; }
-
-body.and-phone #hero-title { font-size: 92px; max-height: 196px; }
-body.and-phone #hero-meta { font-size: 36px; height: 46px; }
-body.and-phone #hero-plot { font-size: 36px; line-height: 1.45; max-height: 104px; }
-body.and-phone #hero-kicker { font-size: 30px; height: 40px; }
-body.and-phone .hero-info { top: 70px; width: 1040px; }
-body.and-phone .row-title { font-size: 46px; }
-body.and-phone .row-count { font-size: 32px; }
-body.and-phone .cell-name { font-size: 36px; height: 48px; }
-body.and-phone .cell-ph { font-size: 40px; }
-body.and-phone .home-chip { height: 92px; line-height: 92px; font-size: 38px; padding: 0 44px; }
-body.and-phone #home-shortcuts { top: 470px; }
-body.and-phone .rows-hint, body.and-phone .grid-hint { display: none; }
-
-body.and-phone .cat-item { font-size: 40px; padding: 26px 100px 26px 28px; }
-body.and-phone .cat-count { font-size: 32px; top: 32px; }
-body.and-phone #grid-title { font-size: 60px; }
-body.and-phone #grid-count { font-size: 34px; }
-body.and-phone #grid-selected, body.and-phone .grid-epg { font-size: 30px; }
-body.and-phone #search-input { height: 104px; font-size: 42px; }
-body.and-phone .top-categories .cat-item { height: 88px; font-size: 38px; line-height: 62px; padding: 12px 30px; }
-body.and-phone .top-categories .cat-count { font-size: 28px; }
-body.and-phone #rows-state-msg, body.and-phone #grid-state-msg { font-size: 38px; }
-
-body.and-phone #d-content { padding: 64px 80px 60px; }
-body.and-phone .d-title { font-size: 88px; }
-body.and-phone .d-meta, body.and-phone .d-plot { font-size: 38px; }
-body.and-phone .d-plot { max-height: 170px; }
-body.and-phone .d-line, body.and-phone .ep-meta, body.and-phone .ep-plot { font-size: 33px; }
-body.and-phone .ep-title { font-size: 42px; }
-body.and-phone .ep { padding: 28px 320px 28px 130px; }
-body.and-phone .ep-num { font-size: 48px; }
-body.and-phone .ep-watch { height: 76px; line-height: 76px; font-size: 30px; min-width: 260px; margin-top: -38px; }
-body.and-phone .tab { font-size: 38px; padding: 20px 44px; }
-body.and-phone .d-empty, body.and-phone .d-error { font-size: 38px; }
-
-body.and-phone #settings-content, body.and-phone #privacy-content { padding: 52px 80px 60px; }
-body.and-phone .s-title { font-size: 76px; margin-bottom: 30px; }
-body.and-phone .s-card { padding: 36px 44px; max-width: none; }
-body.and-phone .s-card h2 { font-size: 46px; }
-body.and-phone .s-row, body.and-phone .s-text, body.and-phone .s-msg { font-size: 36px; }
-body.and-phone .s-row b { width: 380px; }
-
-body.and-phone #p-title { font-size: 62px; }
-body.and-phone #p-sub { font-size: 40px; }
-body.and-phone .p-top { padding: 44px 70px; }
-body.and-phone .p-bottom { padding: 90px 70px 0; }
-body.and-phone .pbtn { height: 124px; min-width: 124px; line-height: 124px; font-size: 38px; margin: 0 10px; }
-body.and-phone .pbtn.main { height: 148px; min-width: 148px; line-height: 148px; }
-body.and-phone .pbtn svg { width: 60px; height: 60px; }
-body.and-phone #p-cur, body.and-phone #p-dur { font-size: 38px; }
-body.and-phone #p-bar { height: 14px; }
-body.and-phone #p-banner-name { font-size: 52px; }
-body.and-phone #p-banner-epg { font-size: 32px; }
-body.and-phone .p-panel { width: 980px; right: 70px; bottom: 90px; padding: 44px 48px; }
-body.and-phone .p-panel.center { left: 470px; width: 980px; top: 300px; }
-body.and-phone #p-error-msg { font-size: 42px; }
-body.and-phone #p-next-name { font-size: 42px; }
-body.and-phone #p-next-count { font-size: 36px; }
-body.and-phone #p-next .btn { font-size: 36px; }
-
-body.and-phone .modal-box { width: 1160px; left: 380px; top: 150px; padding: 52px 56px; }
-body.and-phone #modal-title { font-size: 54px; }
-body.and-phone #modal-text { font-size: 40px; }
-body.and-phone .toast { font-size: 38px; width: 1240px; margin-left: -620px; bottom: 50px; }
-
-body.and-phone #profiles-content { padding: 90px 120px; }
-body.and-phone .profiles-title { font-size: 86px; }
-body.and-phone .profiles-sub { font-size: 40px; margin-bottom: 44px; }
-body.and-phone .profile-tile { width: 300px; }
-body.and-phone .profile-avatar { width: 264px; height: 264px; line-height: 264px; font-size: 110px; }
-body.and-phone .profile-avatar.has-icon svg { width: 212px; height: 212px; margin: 26px; }
-body.and-phone .profile-name { font-size: 44px; }
-body.and-phone .profile-swatch, body.and-phone .profile-avatar-opt { width: 96px; height: 96px; }
-body.and-phone .profile-avatar-opt { line-height: 96px; font-size: 44px; }
-body.and-phone .profile-avatar-opt.has-icon svg { width: 80px; height: 80px; margin: 8px; }
-
-/* =====================================================================
-   Portrait real (celular/tablet fora do player): palco lógico 1080x1920.
-   A Activity mantém portrait na navegação/login e só gira para landscape
-   com a tela de reprodução ativa; TV/TV Box nunca entra aqui.
-   ===================================================================== */
-body.and-portrait #app,
-body.and-portrait .screen { width: 1080px; height: 1920px; }
-body.and-portrait .boot { width: 1080px; height: 1920px; }
-body.and-portrait .scroll-y {
+#app {
+  position: fixed !important; left: 0 !important; top: 0 !important;
+  width: var(--app-w) !important; height: var(--app-h) !important;
+  overflow: hidden; background: #07090e;
+  -webkit-transform: none !important; transform: none !important;
+}
+.screen { left: 0; top: 0; width: 100%; height: 100%; }
+.boot, .login-aura, .modal { width: 100%; height: 100%; }
+.login-aura { pointer-events: none; }
+.login-left, .login-box { position: relative; z-index: 1; left: auto; right: auto; top: auto; }
+.boot .aura-logo { width: clamp(96px, 16vw, 240px); height: clamp(96px, 16vw, 240px); }
+.scroll-y {
   overflow-y: auto !important; overflow-x: hidden;
   -webkit-overflow-scrolling: touch; touch-action: pan-y;
 }
-body.and-portrait .rows-hint, body.and-portrait .grid-hint { display: none; }
+.rows-hint, .grid-hint { display: none; }
 
-/* Login empilhado, confortável com teclado */
-body.and-portrait .login-aura { width: 1080px; height: 1920px; }
-body.and-portrait .login-left {
-  left: 70px; right: 70px; top: 70px; width: auto; text-align: center;
+/* ---------- Componentes fluidos ---------- */
+.btn {
+  height: clamp(44px, 6.5vh, 72px); line-height: clamp(44px, 6.5vh, 72px);
+  padding: 0 clamp(20px, 2.4vw, 40px); margin: 0 12px 0 0;
+  border-radius: 999px; font-size: clamp(15px, 1.55vw, 28px);
 }
-body.and-portrait .login-left .aura-logo { width: 150px; height: 150px; margin: 0 auto 10px; }
-body.and-portrait .login-left .brand-name { font-size: 72px; }
-body.and-portrait .login-left .brand-name span { display: inline; margin-left: 16px; font-size: 30px; }
-body.and-portrait .login-tag { font-size: 34px; margin-top: 18px; }
-body.and-portrait .login-box {
-  left: 60px; right: 60px; top: 560px; width: auto; padding: 48px 52px;
+.field { margin-bottom: clamp(12px, 2vh, 24px); }
+.field span { font-size: clamp(13px, 1.25vw, 22px); margin-bottom: 6px; }
+.field input, .s-input {
+  height: clamp(48px, 7vh, 76px); padding: 0 18px;
+  font-size: clamp(16px, 1.6vw, 30px); border-radius: 14px;
 }
-body.and-portrait.and-keyboard .login-left { display: none; }
-body.and-portrait.and-keyboard .login-box { top: 40px; }
+.pass-wrap input { padding-right: 56px; }
+.pass-eye { width: 44px; height: 44px; top: 50%; margin-top: -22px; right: 6px; }
+.pass-eye svg { width: 26px; height: 26px; margin: 9px; }
+.status { font-size: clamp(14px, 1.4vw, 25px); min-height: 24px; margin-top: 14px; }
+.spinner { width: 40px; height: 40px; }
+.spinner.big { width: 64px; height: 64px; }
 
-/* Menu vira barra inferior de toque */
-body.and-portrait #sidebar,
-body.and-portrait #sidebar.expanded {
-  left: 0; right: 0; top: auto; bottom: 0; width: 1080px; height: 190px;
-  display: flex; align-items: stretch; z-index: 40;
-  background: rgba(9,12,20,0.97); box-shadow: 0 -18px 50px rgba(0,0,0,0.6);
+/* ---------- Login: centralizado, rolável, proporcional ---------- */
+#screen-login.active {
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: flex-start; overflow-y: auto;
+  -webkit-overflow-scrolling: touch; touch-action: pan-y;
+  padding: clamp(20px, 4vh, 56px) var(--pad);
+}
+.login-left {
+  position: relative; width: auto; max-width: 640px; text-align: center;
+  margin-top: auto; margin-bottom: clamp(18px, 3.5vh, 44px);
+}
+.login-left .aura-logo {
+  width: clamp(64px, 13vw, 150px); height: clamp(64px, 13vw, 150px);
+  margin: 0 auto 8px;
+}
+.login-left .brand-name { font-size: clamp(38px, 8vw, 88px); }
+.login-left .brand-name span {
+  display: inline; margin-left: 12px; font-size: clamp(13px, 2.4vw, 27px);
+}
+.login-tag { font-size: clamp(15px, 2vw, 34px); margin-top: 12px; }
+.login-box {
+  position: relative; width: 100%; max-width: 560px;
+  padding: clamp(22px, 3.5vh, 48px) clamp(20px, 4vw, 52px);
+  border-radius: 24px; margin-bottom: auto;
+}
+.login-h { font-size: clamp(22px, 3vw, 40px); }
+.login-sub { font-size: clamp(14px, 1.5vw, 24px); margin: 8px 0 clamp(16px, 2.5vh, 32px); }
+.login-actions { margin-top: clamp(14px, 2.5vh, 30px); }
+.login-actions .btn { width: 100%; }
+body.and-keyboard #screen-login.active { justify-content: flex-start; }
+body.and-keyboard .login-left { display: none; }
+@media (max-height: 700px) {
+  .login-box > p:nth-of-type(4), .login-box > p:nth-of-type(5) { display: none; }
+}
+@media (min-width: 900px) {
+  #screen-login.active { flex-direction: row; gap: clamp(40px, 6vw, 160px); }
+  .login-left { flex: 1; max-width: 760px; margin: auto 0; text-align: left; }
+  .login-box { margin: auto 0; }
+  .login-left .aura-logo { margin-left: 0; }
+  .login-box { width: min(620px, 44vw); }
+  body.and-keyboard .login-left { display: block; }
+}
+
+/* ---------- Menu lateral (landscape/TV) ---------- */
+#sidebar { width: var(--rail-w); height: 100%; }
+#sidebar.expanded { width: clamp(220px, 18vw, 340px); }
+.nav-logo { height: clamp(76px, 13vh, 140px); padding: clamp(18px, 4vh, 48px) 0 0 14px; }
+.nav-brand-logo { width: clamp(36px, 3.2vw, 60px); height: clamp(36px, 3.2vw, 60px); }
+.nav-logo .word { font-size: clamp(20px, 1.8vw, 34px); }
+.nav-items { margin-top: clamp(16px, 8vh, 110px); }
+.nav-bottom { bottom: clamp(16px, 4vh, 50px); }
+.nav-item { height: clamp(52px, 7.4vh, 80px); margin: 4px 10px; }
+.nav-item svg {
+  left: 50%; margin-left: clamp(-20px, -1.1vw, -13px);
+  top: 50%; margin-top: clamp(-20px, -1.1vw, -13px);
+  width: clamp(26px, 2.2vw, 40px); height: clamp(26px, 2.2vw, 40px);
+}
+#sidebar.expanded .nav-item svg { left: 21px; margin-left: 0; }
+.nav-item .lbl {
+  left: clamp(58px, 4.4vw, 84px); line-height: clamp(52px, 7.4vh, 80px);
+  font-size: clamp(16px, 1.55vw, 29px);
+}
+.nav-avatar {
+  left: 50%; margin-left: -22px; top: 50%; margin-top: -22px;
+  width: 44px; height: 44px; line-height: 44px;
+}
+#sidebar.expanded .nav-avatar { left: 24px; margin-left: 0; }
+.sync-dot { left: auto; right: 8px; top: 8px; }
+
+#home-main {
+  left: var(--rail-w); top: 0;
+  width: calc(100% - var(--rail-w)); height: 100%;
+}
+#rows-view, #browse-view { width: 100%; height: 100%; }
+
+/* ---------- Home / hero / fileiras ---------- */
+#hero { width: 100%; height: var(--hero-h); }
+#hero-bg, #hero-bg-next { width: min(1300px, 72%); height: 100%; }
+#hero-bg.hero-poster, #hero-bg-next.hero-poster {
+  right: var(--pad); top: 20px;
+  width: clamp(150px, 22vw, 424px); height: calc(100% - 40px);
+}
+.hero-shade { width: 100%; height: 100%; }
+.hero-info {
+  left: var(--pad); top: clamp(28px, 10vh, 110px);
+  width: min(920px, 62%);
+}
+#hero-kicker { font-size: clamp(12px, 1.2vw, 22px); height: auto; }
+#hero-title {
+  font-size: clamp(30px, 4vw, 74px); max-height: 2.2em; margin-top: 8px;
+}
+#hero-meta { font-size: clamp(14px, 1.4vw, 26px); height: auto; margin-top: 10px; }
+#hero-plot {
+  font-size: clamp(14px, 1.4vw, 26px); max-height: 4.5em; margin-top: 10px;
+}
+#home-shortcuts {
+  left: var(--pad); right: 0; top: calc(var(--hero-h) - clamp(86px, 11vh, 124px));
+  white-space: nowrap; overflow-x: auto; overflow-y: hidden;
+  -webkit-overflow-scrolling: touch; touch-action: pan-x;
+  padding: 4px var(--pad) 8px 0; scrollbar-width: none;
+}
+#home-shortcuts::-webkit-scrollbar { display: none; }
+.home-chip {
+  height: clamp(38px, 5.4vh, 58px); line-height: clamp(38px, 5.4vh, 58px);
+  padding: 0 clamp(16px, 1.6vw, 28px); margin-right: 10px;
+  font-size: clamp(14px, 1.3vw, 24px);
+}
+#rows-viewport {
+  top: calc(var(--hero-h) - clamp(14px, 2.5vh, 36px));
+  width: 100%; height: calc(100% - var(--hero-h) + clamp(14px, 2.5vh, 36px));
+}
+#rows-track {
+  width: calc(100% / var(--card-zoom));
+  height: calc(100% / var(--card-zoom));
+  zoom: var(--card-zoom);
+}
+.row { width: 100%; }
+.row-head { left: calc(var(--pad) / var(--card-zoom)); }
+.row-cards { left: calc(var(--pad) / var(--card-zoom)); }
+.rows-state { left: var(--pad); right: var(--pad); top: 42%; width: auto; }
+#rows-state-msg, #grid-state-msg { font-size: clamp(16px, 1.6vw, 29px); }
+
+/* ---------- Grade / categorias / busca (landscape/TV) ---------- */
+#cat-col { width: clamp(240px, 21vw, 400px); height: 100%; }
+.search-wrap { margin: clamp(18px, 4vh, 46px) 18px 14px; }
+.search-ico { left: 16px; top: 50%; margin-top: -13px; width: 26px; height: 26px; }
+#search-input {
+  height: clamp(46px, 7vh, 76px); padding: 0 52px 0 52px;
+  font-size: clamp(16px, 1.5vw, 28px);
+}
+.search-clear { width: 38px; height: 38px; right: 8px; top: 50%; margin-top: -19px; }
+.search-clear svg { width: 22px; height: 22px; margin: 8px; }
+#cat-list { top: clamp(84px, 13.5vh, 146px); width: 100%; bottom: 0; }
+.cat-item {
+  margin: 3px 12px; padding: clamp(10px, 1.6vh, 17px) 64px clamp(10px, 1.6vh, 17px) 16px;
+  font-size: clamp(15px, 1.4vw, 26px);
+}
+.cat-count { right: 14px; top: 50%; margin-top: -11px; font-size: clamp(12px, 1.1vw, 21px); }
+#grid-col {
+  left: clamp(240px, 21vw, 400px); top: 0;
+  width: calc(100% - clamp(240px, 21vw, 400px)); height: 100%;
+}
+.grid-head { left: var(--pad); right: var(--pad); top: clamp(18px, 4.4vh, 48px); height: 86px; }
+#grid-title { font-size: clamp(22px, 2.4vw, 44px); max-width: 72%; }
+#grid-count { font-size: clamp(13px, 1.3vw, 24px); margin-left: 12px; }
+#grid-selected, .grid-epg {
+  top: 46px; font-size: clamp(13px, 1.2vw, 22px); line-height: 1.3;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#grid, .top-categories #grid {
+  left: var(--pad); top: 118px;
+  width: calc(100% - 64px);
+  width: calc(100% - 2 * var(--pad) / var(--card-zoom));
+  height: calc(100% - 130px);
+  height: calc(100% - 130px / var(--card-zoom));
+  zoom: var(--card-zoom);
+}
+.grid-state { left: var(--pad); right: var(--pad); top: 34%; }
+
+/* Filmes/Séries: categorias no topo, em qualquer proporção */
+.top-categories #cat-col { width: 100%; height: clamp(118px, 17vh, 180px); }
+.top-categories #browse-section-title {
+  left: var(--pad); top: clamp(14px, 2.6vh, 28px);
+  max-width: 52%; font-size: clamp(22px, 2.4vw, 44px); line-height: 1.25;
+}
+.top-categories .search-wrap {
+  right: var(--pad); top: clamp(12px, 2.2vh, 24px);
+  width: min(520px, 40%); margin: 0;
+}
+.top-categories #search-input { height: clamp(44px, 6vh, 66px); }
+.top-categories #cat-list {
+  left: calc(var(--pad) - 12px); right: 0; width: auto;
+  top: clamp(66px, 10vh, 106px); height: 60px;
+  overflow-x: auto; overflow-y: hidden;
+  -webkit-overflow-scrolling: touch; touch-action: pan-x; scrollbar-width: none;
+}
+.top-categories #cat-list::-webkit-scrollbar { display: none; }
+.top-categories .cat-item {
+  height: 46px; padding: 9px 18px; font-size: clamp(14px, 1.35vw, 25px);
+  line-height: 28px; max-width: 340px;
+}
+.top-categories .cat-name { max-width: 240px; }
+.top-categories .cat-count { position: static; margin: 0 0 0 10px; }
+.top-categories #grid-col {
+  left: 0; top: clamp(118px, 17vh, 180px);
+  width: 100%; height: calc(100% - clamp(118px, 17vh, 180px));
+}
+.top-categories .grid-head { left: var(--pad); right: var(--pad); top: 8px; height: 76px; }
+.top-categories #grid-title { font-size: clamp(19px, 1.8vw, 32px); max-width: 72%; }
+.top-categories #grid-selected { top: 38px; }
+.top-categories #grid { top: 86px; height: calc(100% - 98px); height: calc(100% - 98px / var(--card-zoom)); }
+.top-categories #grid-state { left: var(--pad); right: var(--pad); top: 30%; }
+
+/* ---------- Detalhes ---------- */
+#d-backdrop { width: min(1500px, 78%); height: 100%; }
+.d-shade { width: 100%; height: 100%; }
+#d-content {
+  width: 100%; height: 100%;
+  padding: clamp(28px, 7vh, 100px) var(--pad) clamp(28px, 6vh, 80px);
+}
+.d-wrap { min-height: 0; }
+.d-poster { width: var(--poster-w); height: calc(var(--poster-w) * 1.5); }
+.d-info { margin-left: calc(var(--poster-w) + clamp(28px, 3.6vw, 70px)); max-width: 1150px; }
+.d-title { font-size: clamp(30px, 3.8vw, 70px); margin-bottom: 12px; }
+.d-meta { font-size: clamp(14px, 1.4vw, 26px); margin-bottom: 20px; }
+.d-actions { margin-bottom: 20px; }
+.d-actions .btn { margin-bottom: 10px; }
+.d-plot { font-size: clamp(15px, 1.45vw, 27px); max-height: none; margin-bottom: 14px; }
+.d-line { font-size: clamp(13px, 1.25vw, 23px); max-height: none; }
+.d-seasons {
+  margin-top: clamp(22px, 4vh, 46px); overflow-x: auto; overflow-y: hidden;
+  -webkit-overflow-scrolling: touch; touch-action: pan-x; scrollbar-width: none;
+}
+.d-seasons::-webkit-scrollbar { display: none; }
+.tab {
+  padding: clamp(9px, 1.3vh, 14px) clamp(16px, 1.7vw, 32px);
+  font-size: clamp(14px, 1.4vw, 26px); margin-right: 10px;
+}
+.ep {
+  max-width: none; margin-bottom: 10px;
+  padding: clamp(14px, 2vh, 22px) clamp(150px, 16vw, 300px) clamp(14px, 2vh, 22px) clamp(64px, 6.5vw, 120px);
+}
+.ep-num { left: 16px; top: clamp(14px, 2vh, 22px); width: 44px; font-size: clamp(22px, 2.2vw, 40px); }
+.ep-title { font-size: clamp(16px, 1.5vw, 28px); }
+.ep-meta { font-size: clamp(12px, 1.2vw, 22px); }
+.ep-plot { font-size: clamp(13px, 1.2vw, 22px); max-height: 3em; }
+.ep-watch {
+  right: 14px; min-width: clamp(118px, 12vw, 220px);
+  height: clamp(40px, 5.6vh, 60px); line-height: clamp(40px, 5.6vh, 60px);
+  margin-top: clamp(-30px, -2.8vh, -20px); font-size: clamp(13px, 1.15vw, 22px);
+  padding: 0 14px;
+}
+.d-empty, .d-error { font-size: clamp(16px, 1.6vw, 30px); }
+
+/* ---------- Configurações / privacidade / perfis ---------- */
+#settings-content, #privacy-content {
+  width: 100%; height: 100%;
+  padding: clamp(24px, 6vh, 70px) clamp(20px, 10vw, 200px) clamp(28px, 6vh, 80px);
+}
+.s-title { font-size: clamp(28px, 3vw, 56px); margin-bottom: clamp(18px, 3.5vh, 40px); }
+.s-card { max-width: 1400px; padding: clamp(18px, 3vh, 36px) clamp(18px, 2.4vw, 44px); margin-bottom: 18px; }
+.s-card h2 { font-size: clamp(19px, 1.8vw, 32px); margin-bottom: 14px; }
+.s-row, .s-text, .s-msg { font-size: clamp(15px, 1.35vw, 25px); }
+.s-row b { width: clamp(150px, 16vw, 300px); }
+.s-input, .s-card .pass-wrap { max-width: min(700px, 100%); }
+.s-btns .btn { margin-bottom: 10px; }
+.about-brand-logo { width: clamp(56px, 5vw, 90px); height: clamp(56px, 5vw, 90px); }
+
+#profiles-content {
+  width: 100%; height: 100%; overflow-y: auto;
+  -webkit-overflow-scrolling: touch; touch-action: pan-y;
+  padding: clamp(36px, 12vh, 150px) var(--pad) clamp(28px, 6vh, 80px);
+}
+.profiles-title { font-size: clamp(30px, 3.6vw, 64px); }
+.profiles-sub { font-size: clamp(15px, 1.5vw, 27px); margin-bottom: clamp(26px, 5vh, 60px); }
+.profile-tile { width: clamp(118px, 13vw, 250px); margin: 0 clamp(8px, 1.4vw, 26px) 22px; }
+.profile-avatar {
+  width: 100%; height: auto; aspect-ratio: 1;
+  font-size: clamp(44px, 5vw, 92px); line-height: 2.4;
+}
+.profile-avatar.has-icon svg { width: 80%; height: 80%; margin: 10%; }
+.profile-name { font-size: clamp(16px, 1.7vw, 32px); margin-top: 12px; }
+.profiles-btns { margin-top: clamp(24px, 5vh, 70px); }
+.profiles-form { max-width: min(760px, 100%); }
+.profile-swatch, .profile-avatar-opt { width: clamp(48px, 4.4vw, 76px); height: clamp(48px, 4.4vw, 76px); }
+.profile-avatar-opt { line-height: clamp(48px, 4.4vw, 76px); font-size: clamp(20px, 1.9vw, 34px); }
+.profile-avatar-opt.has-icon svg { width: 82%; height: 82%; margin: 9%; }
+
+/* ---------- Player ---------- */
+#video { width: 100%; height: 100%; }
+#p-spinner { left: 50%; top: 50%; margin: -32px 0 0 -32px; }
+#p-osd { width: 100%; height: 100%; }
+.p-top { width: 100%; height: auto; padding: clamp(18px, 5vh, 60px) var(--pad) 40px; }
+#p-title { font-size: clamp(20px, 2.5vw, 46px); }
+#p-sub { font-size: clamp(14px, 1.5vw, 28px); }
+.p-bottom { width: 100%; height: auto; padding: 48px var(--pad) clamp(16px, 4vh, 44px); }
+#p-cur, #p-dur { width: 64px; font-size: clamp(13px, 1.4vw, 26px); top: 12px; }
+#p-bar { left: 76px; right: 76px; }
+.p-ctrls { margin-top: clamp(12px, 3vh, 34px); white-space: normal; }
+.pbtn {
+  height: clamp(46px, 8vh, 80px); min-width: clamp(46px, 8vh, 80px);
+  line-height: clamp(46px, 8vh, 80px); margin: 0 6px 8px;
+  padding: 0 clamp(14px, 1.4vw, 22px); font-size: clamp(14px, 1.4vw, 26px);
+}
+.pbtn.main {
+  height: clamp(56px, 9.5vh, 96px); min-width: clamp(56px, 9.5vh, 96px);
+  line-height: clamp(56px, 9.5vh, 96px);
+}
+.pbtn svg { width: clamp(24px, 2.2vw, 40px); height: clamp(24px, 2.2vw, 40px); }
+.p-banner {
+  left: var(--pad); top: clamp(18px, 6vh, 70px); height: auto;
+  max-width: calc(100% - 2 * var(--pad)); padding: 14px 22px 14px 14px;
+}
+.p-banner img { width: clamp(84px, 9vw, 160px); height: auto; margin-right: 16px; }
+#p-banner-name { font-size: clamp(20px, 2.2vw, 40px); max-width: 62vw; }
+#p-banner-epg { font-size: clamp(13px, 1.3vw, 24px); max-width: 62vw; }
+.p-panel {
+  right: var(--pad); bottom: clamp(84px, 12vh, 120px);
+  width: min(660px, calc(100% - 2 * var(--pad)));
+  padding: clamp(18px, 3vh, 36px) clamp(18px, 2.2vw, 40px);
+}
+.p-panel.center {
+  left: 50%; right: auto; top: 50%; bottom: auto;
+  -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%);
+  width: min(800px, calc(100% - 2 * var(--pad)));
+}
+#p-next { width: min(840px, calc(100% - 2 * var(--pad))); max-width: none; }
+#p-next-name { font-size: clamp(17px, 1.8vw, 32px); white-space: normal; }
+#p-next-count, #p-error-msg { font-size: clamp(15px, 1.5vw, 28px); }
+.p-panel-btns { white-space: normal; }
+.p-panel-btns .btn { margin-bottom: 10px; }
+
+/* ---------- Modal / toast ---------- */
+.modal-box {
+  left: 50%; top: 50%; width: min(800px, calc(100% - 2 * var(--pad)));
+  max-height: calc(100% - 48px); overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%);
+  padding: clamp(20px, 3.5vh, 44px) clamp(20px, 2.6vw, 48px);
+}
+#modal-title { font-size: clamp(20px, 2.1vw, 38px); }
+#modal-text { font-size: clamp(15px, 1.45vw, 26px); }
+.modal-btns { white-space: normal; }
+.modal-btns .btn { margin-bottom: 10px; }
+.toast {
+  left: 50%; width: min(900px, calc(100% - 2 * var(--pad)));
+  margin-left: 0; bottom: clamp(18px, 6vh, 70px);
+  -webkit-transform: translateX(-50%); transform: translateX(-50%);
+  font-size: clamp(15px, 1.45vw, 26px); padding: 16px 22px;
+}
+
+/* =====================================================================
+   Portrait (celular/tablet fora do player). A Activity mantém portrait
+   na navegação/login e só gira para landscape reproduzindo; TV nunca
+   entra aqui. Estreito: menu inferior. Largo (Fold aberto/tablet):
+   trilho lateral com rótulos, aproveitando a largura toda.
+   ===================================================================== */
+body.and-portrait {
+  --pad: clamp(16px, 4.5vw, 40px);
+  --hero-h: clamp(200px, 33vh, 430px);
 }
 body.and-portrait .nav-logo { display: none; }
-body.and-portrait .nav-items { display: flex; flex: 1; margin: 0; align-items: stretch; }
-body.and-portrait .nav-bottom { position: static; display: flex; width: auto; align-items: stretch; }
 body.and-portrait .nav-sep { display: none; }
-body.and-portrait .nav-item {
-  flex: 1; height: auto; margin: 14px 6px; border-radius: 22px; text-align: center;
-}
+body.and-portrait .nav-item { text-align: center; }
 body.and-portrait .nav-item svg {
-  position: static; display: block; width: 58px; height: 58px; margin: 22px auto 6px;
+  position: static; display: block; margin: 8px auto 2px;
+  width: 26px; height: 26px;
 }
 body.and-portrait .nav-item .lbl {
-  position: static; display: block; opacity: 1; line-height: 1.15;
-  font-size: 27px; white-space: normal;
+  position: static; display: block; opacity: 1;
+  font-size: 11px; line-height: 1.15; white-space: normal;
 }
 body.and-portrait .nav-avatar {
-  position: static; display: block; width: 58px; height: 58px;
-  margin: 22px auto 6px; line-height: 58px; font-size: 28px;
+  position: static; display: block; width: 30px; height: 30px;
+  margin: 6px auto 2px; line-height: 30px; font-size: 15px;
 }
-body.and-portrait .nav-avatar.has-icon svg { margin: 4px auto; }
-body.and-portrait .sync-dot { left: auto; right: 14px; top: 12px; }
-body.and-portrait #home-main { left: 0; top: 0; width: 1080px; height: 1730px; }
-body.and-portrait #rows-view, body.and-portrait #browse-view { width: 1080px; height: 1730px; }
+body.and-portrait .nav-avatar.has-icon svg { width: 26px; height: 26px; margin: 2px auto; }
 
-/* Home: hero compacto + fileiras */
-body.and-portrait #hero { width: 1080px; height: 620px; }
-body.and-portrait #hero-bg, body.and-portrait #hero-bg-next { width: 1080px; height: 620px; }
+/* Estreito: barra inferior de toque */
+body.and-portrait:not(.and-wide) #sidebar,
+body.and-portrait:not(.and-wide) #sidebar.expanded {
+  left: 0; right: 0; top: auto; bottom: 0; width: 100%; height: var(--nav-h);
+  display: flex; align-items: stretch; z-index: 40;
+  background: rgba(9,12,20,0.97); box-shadow: 0 -12px 36px rgba(0,0,0,0.6);
+}
+body.and-portrait:not(.and-wide) .nav-items {
+  display: flex; flex: 1; margin: 0; align-items: stretch;
+}
+body.and-portrait:not(.and-wide) .nav-bottom {
+  position: static; display: flex; width: auto; align-items: stretch;
+}
+body.and-portrait:not(.and-wide) .nav-item {
+  flex: 1; height: auto; margin: 6px 3px; border-radius: 14px;
+}
+body.and-portrait:not(.and-wide) #home-main {
+  left: 0; top: 0; width: 100%; height: calc(100% - var(--nav-h));
+}
+
+/* Largo (Fold aberto/tablet): trilho lateral */
+body.and-portrait.and-wide #sidebar,
+body.and-portrait.and-wide #sidebar.expanded {
+  left: 0; top: 0; bottom: 0; width: 92px; height: 100%;
+  display: flex; flex-direction: column; z-index: 40;
+  background: rgba(9,12,20,0.97); box-shadow: 12px 0 36px rgba(0,0,0,0.5);
+}
+body.and-portrait.and-wide .nav-items { margin: 18px 0 0; }
+body.and-portrait.and-wide .nav-bottom { position: static; margin-top: auto; }
+body.and-portrait.and-wide .nav-item { height: auto; margin: 4px 8px; padding: 8px 2px 10px; border-radius: 16px; }
+body.and-portrait.and-wide .nav-item svg { width: 30px; height: 30px; }
+body.and-portrait.and-wide .nav-item .lbl { font-size: 11px; letter-spacing: -0.2px; }
+body.and-portrait.and-wide #home-main {
+  left: 92px; top: 0; width: calc(100% - 92px); height: 100%;
+}
+
+/* Home portrait */
+body.and-portrait #hero-bg, body.and-portrait #hero-bg-next { width: 100%; }
 body.and-portrait #hero-bg.hero-poster, body.and-portrait #hero-bg-next.hero-poster {
-  right: 50px; top: 30px; width: 360px; height: 540px;
+  right: var(--pad); top: 14px;
+  width: clamp(104px, 24vw, 230px); height: calc(100% - 28px);
 }
-body.and-portrait .hero-shade { width: 1080px; height: 620px; }
-body.and-portrait .hero-info { left: 56px; top: 64px; width: 760px; }
-body.and-portrait #hero-title { font-size: 76px; max-height: 162px; }
-body.and-portrait #home-shortcuts { left: 56px; top: 520px; right: 40px; white-space: nowrap; overflow: hidden; }
-body.and-portrait .home-chip { height: 76px; line-height: 76px; font-size: 32px; padding: 0 34px; }
-body.and-portrait #rows-viewport { top: 640px; width: 1080px; height: 1090px; }
-body.and-portrait #rows-track { width: 1080px; }
-body.and-portrait .row { width: 1080px; }
-body.and-portrait .row-head { left: 56px; }
-body.and-portrait .row-cards { left: 56px; zoom: 0.86; }
-body.and-portrait .rows-state { left: 70px; top: 760px; width: 940px; }
+body.and-portrait .hero-info {
+  left: var(--pad); top: clamp(20px, 4vh, 48px);
+  width: min(680px, calc(100% - 2 * var(--pad)));
+}
+body.and-portrait #hero-title { font-size: clamp(26px, 6.4vw, 52px); }
+body.and-portrait #hero-plot { max-height: 3em; }
+body.and-portrait #home-shortcuts { top: calc(var(--hero-h) - 52px); }
+body.and-portrait #rows-viewport {
+  top: calc(var(--hero-h) + 4px);
+  height: calc(100% - var(--hero-h) - 4px);
+}
+body.and-portrait .rows-state { top: calc(var(--hero-h) + 60px); }
 
-/* Grade/categorias/busca: categorias em faixa horizontal rolável */
+/* Grade portrait: categorias em faixa rolável sobre a grade */
 body.and-portrait #cat-col,
 body.and-portrait .top-categories #cat-col {
-  left: 0; top: 0; width: 1080px; height: 360px; background: #0b0e16;
+  left: 0; top: 0; width: 100%; height: var(--cat-h); background: #0b0e16;
 }
 body.and-portrait #browse-section-title,
 body.and-portrait .top-categories #browse-section-title {
-  display: block; position: absolute; left: 56px; top: 34px; margin: 0;
-  max-width: 620px; font-size: 52px; line-height: 62px; color: #fff;
+  display: block; position: absolute; left: var(--pad); top: 12px; margin: 0;
+  max-width: calc(100% - 2 * var(--pad));
+  font-size: clamp(20px, 4.6vw, 30px); line-height: 1.2; color: #fff;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 body.and-portrait .search-wrap,
 body.and-portrait .top-categories .search-wrap {
-  position: absolute; left: 56px; right: 56px; top: 118px; width: auto; margin: 0;
+  position: absolute; left: var(--pad); right: var(--pad);
+  top: 52px; width: auto; margin: 0;
 }
 body.and-portrait #search-input,
-body.and-portrait .top-categories #search-input { height: 96px; font-size: 38px; }
-body.and-portrait .search-ico { top: 30px; }
-body.and-portrait .search-clear { top: 20px; width: 60px; height: 60px; }
+body.and-portrait .top-categories #search-input { height: 48px; font-size: 16px; }
 body.and-portrait #cat-list,
 body.and-portrait .top-categories #cat-list {
-  left: 24px; right: 24px; top: 238px; bottom: auto; width: auto; height: 104px;
-  margin: 0; padding: 8px 12px; white-space: nowrap;
-  overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch;
-  touch-action: pan-x;
+  left: calc(var(--pad) - 10px); right: 0; width: auto;
+  top: calc(var(--cat-h) - 56px); bottom: auto; height: 52px;
+  margin: 0; padding: 4px 10px; white-space: nowrap;
+  overflow-x: auto; overflow-y: hidden;
+  -webkit-overflow-scrolling: touch; touch-action: pan-x; scrollbar-width: none;
 }
+body.and-portrait #cat-list::-webkit-scrollbar { display: none; }
 body.and-portrait .cat-item,
 body.and-portrait .top-categories .cat-item {
-  display: inline-block; vertical-align: top; max-width: 460px; height: 80px;
-  margin: 0 8px; padding: 16px 30px; border-radius: 40px;
-  font-size: 34px; line-height: 48px; background: rgba(255,255,255,.055);
+  display: inline-block; vertical-align: top; height: 42px;
+  margin: 0 5px; padding: 9px 16px; border-radius: 999px;
+  font-size: 15px; line-height: 24px; max-width: 300px;
+  background: rgba(255,255,255,.055);
 }
-body.and-portrait .cat-name { display: inline-block; max-width: 340px; vertical-align: top; }
+body.and-portrait .cat-name { display: inline-block; max-width: 210px; vertical-align: top; }
 body.and-portrait .cat-count,
 body.and-portrait .top-categories .cat-count {
-  position: static; margin-left: 14px; font-size: 27px; vertical-align: top;
+  position: static; margin-left: 8px; font-size: 13px; vertical-align: top;
 }
 body.and-portrait #grid-col,
 body.and-portrait .top-categories #grid-col {
-  left: 0; top: 360px; width: 1080px; height: 1370px;
+  left: 0; top: var(--cat-h); width: 100%; height: calc(100% - var(--cat-h));
 }
 body.and-portrait .grid-head,
-body.and-portrait .top-categories .grid-head { left: 56px; top: 26px; right: 50px; height: 118px; }
-body.and-portrait #grid-title { font-size: 48px; max-width: 760px; }
-body.and-portrait #grid-selected, body.and-portrait .grid-epg { font-size: 29px; }
+body.and-portrait .top-categories .grid-head {
+  left: var(--pad); right: var(--pad); top: 12px; height: 66px;
+}
+body.and-portrait #grid-title { font-size: clamp(19px, 4.4vw, 28px); max-width: 76%; }
+body.and-portrait #grid-selected, body.and-portrait .grid-epg { top: 38px; font-size: 13px; }
 body.and-portrait #grid,
-body.and-portrait .top-categories #grid { left: 28px; top: 150px; width: 1024px; height: 1200px; }
+body.and-portrait .top-categories #grid {
+  top: 82px; height: calc(100% - 92px); height: calc(100% - 92px / var(--card-zoom));
+}
 body.and-portrait .grid-state,
-body.and-portrait .top-categories .grid-state { left: 70px; top: 260px; right: 70px; }
+body.and-portrait .top-categories .grid-state { top: 110px; }
 
-/* Detalhes/episódios com rolagem natural */
-body.and-portrait #d-backdrop { width: 1080px; height: 900px; }
-body.and-portrait .d-shade { width: 1080px; height: 1920px; }
-body.and-portrait #d-content { width: 1080px; height: 1920px; padding: 64px 60px 90px; }
-body.and-portrait .d-wrap { min-height: 0; }
-body.and-portrait .d-poster { position: relative; width: 300px; height: 450px; margin-bottom: 44px; }
+/* Detalhes portrait */
+body.and-portrait #d-backdrop { width: 100%; height: 42vh; }
+body.and-portrait #d-content { padding: clamp(20px, 4vh, 44px) var(--pad) 48px; }
+body.and-portrait .d-poster {
+  position: relative; width: clamp(118px, 32vw, 220px);
+  height: calc(clamp(118px, 32vw, 220px) * 1.5); margin-bottom: 22px;
+}
 body.and-portrait .d-info { margin-left: 0; max-width: none; }
-body.and-portrait .d-title { font-size: 76px; }
-body.and-portrait .d-plot { max-height: none; }
-body.and-portrait .d-line { max-height: none; }
-body.and-portrait .d-actions .btn { margin: 0 16px 18px 0; }
-body.and-portrait .d-seasons {
-  white-space: nowrap; overflow-x: auto; overflow-y: hidden;
-  -webkit-overflow-scrolling: touch; touch-action: pan-x; padding-bottom: 18px;
-}
-body.and-portrait .ep { max-width: none; padding: 28px 34px 28px 130px; }
+body.and-portrait .d-title { font-size: clamp(28px, 7vw, 46px); }
+body.and-portrait .ep { padding: 16px 18px 16px 62px; }
+body.and-portrait .ep-num { left: 14px; top: 16px; width: 38px; }
 body.and-portrait .ep-watch {
-  position: static; display: inline-block; margin: 18px 0 4px;
-  min-width: 300px; height: 76px; line-height: 76px; font-size: 31px;
+  position: static; display: inline-block; margin: 12px 0 2px;
+  min-width: 170px; height: 44px; line-height: 44px; font-size: 15px;
 }
 
-/* Configurações/privacidade/perfis */
+/* Configurações/perfis portrait */
 body.and-portrait #settings-content, body.and-portrait #privacy-content {
-  width: 1080px; height: 1920px; padding: 64px 60px 90px;
+  padding: clamp(20px, 4vh, 44px) var(--pad) 48px;
 }
-body.and-portrait .s-card { max-width: none; padding: 40px 44px; }
-body.and-portrait .s-row b { display: block; width: auto; margin-bottom: 4px; }
+body.and-portrait .s-card { max-width: none; }
+body.and-portrait .s-row b { display: block; width: auto; margin-bottom: 2px; }
 body.and-portrait .s-input, body.and-portrait .s-card .pass-wrap { max-width: none; }
-body.and-portrait .s-btns .btn { margin: 0 16px 18px 0; }
-body.and-portrait #profiles-content {
-  width: 1080px; height: 1920px; padding: 110px 60px;
-  overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;
-}
-body.and-portrait .profile-tile { width: 280px; margin: 0 22px 44px; }
+body.and-portrait #profiles-content { padding: clamp(28px, 7vh, 80px) var(--pad) 48px; }
+body.and-portrait .profile-tile { width: clamp(104px, 27vw, 200px); }
 body.and-portrait .profiles-form { max-width: none; }
-body.and-portrait .profiles-btns .btn { margin: 0 14px 18px; }
+body.and-portrait .toast { bottom: calc(var(--nav-h) + 16px); }
+body.and-portrait.and-wide .toast { bottom: 24px; left: calc(50% + 46px); width: calc(100% - 92px - 2 * var(--pad)); }
+body.and-portrait .modal-btns .btn { display: block; text-align: center; margin-right: 0; }
 
-/* Modal/toast dentro do palco portrait */
-body.and-portrait .modal { width: 1080px; height: 1920px; }
-body.and-portrait .modal-box {
-  left: 60px; right: 60px; top: 420px; width: auto; max-height: 1080px;
-  overflow-y: auto; -webkit-overflow-scrolling: touch;
-}
-body.and-portrait .modal-btns { white-space: normal; }
-body.and-portrait .modal-btns .btn { display: block; margin: 0 0 16px; text-align: center; }
-body.and-portrait .toast { width: 920px; margin-left: -460px; bottom: 230px; }
+body.and-portrait .cat-item.focused, .top-categories .cat-item.focused { background: #eef1f7; }
+
+body.and-portrait:not(.and-wide) .nav-items { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+body.and-portrait:not(.and-wide) .nav-items::-webkit-scrollbar { display: none; }
+body.and-portrait:not(.and-wide) .nav-item { flex: 0 0 54px; }
+body.and-portrait:not(.and-wide) .nav-bottom { flex: 0 0 54px; }
+body.and-portrait:not(.and-wide) .nav-bottom .nav-item { flex: 1; }
+body.and-portrait.and-wide { --hero-h: clamp(240px, 38vh, 430px); }
+body.and-portrait.and-short #hero-plot { display: none; }
+body.and-portrait.and-short #hero-title { font-size: clamp(24px, 5.6vw, 42px); }

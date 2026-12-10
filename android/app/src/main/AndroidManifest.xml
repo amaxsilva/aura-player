@@ -28,6 +28,7 @@
         android:hardwareAccelerated="true"
         android:usesCleartextTraffic="true"
         android:allowBackup="false"
+        android:resizeableActivity="true"
         android:supportsRtl="true">
 
         <!-- usesCleartextTraffic=true é consciente: o servidor é do próprio
