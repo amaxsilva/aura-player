@@ -13,17 +13,18 @@ function harness() {
     done(data,status=200) {this.status=status;this.responseText=JSON.stringify(data);this.onload();}
   }
   const localStorage={getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k),key:i=>[...memory.keys()][i]??null,get length(){return memory.size;}};
-  const document={readyState:'loading',addEventListener(){},getElementById(id) {
+  const document={readyState:'loading',addEventListener(){},body:{className:'',classList:{add(){},remove(){},toggle(){},contains(){return false;}}},getElementById(id) {
     return elements[id] ||= {textContent:'',classList:{add(){},remove(){},toggle(){}},style:{}};
   }};
   const context=vm.createContext({window:{localStorage,atob:(x)=>Buffer.from(x,'base64').toString('binary')},document,console,Promise,Date,Math,JSON,
+    getComputedStyle:()=>({getPropertyValue:(name)=>name==='--card-zoom'?'0.467':''}),
     setTimeout:fn=>{timeouts.set(++timerId,fn);return timerId;},clearTimeout:id=>timeouts.delete(id),setInterval:fn=>{intervals.set(++timerId,fn);return timerId;},clearInterval:id=>intervals.delete(id),XMLHttpRequest:XHR});
-  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64, ViewerProfiles:ViewerProfiles, PROFILE_AVATARS:PROFILE_AVATARS, avatarSvg:avatarSvg, validAvatar:validAvatar, SubPrefs:SubPrefs, parseMovie:parseMovie, parseSeries:parseSeries, detailMeta:detailMeta, fmtDurationText:fmtDurationText, ageRatingText:ageRatingText};})();'),context);
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64, ViewerProfiles:ViewerProfiles, PROFILE_AVATARS:PROFILE_AVATARS, avatarSvg:avatarSvg, validAvatar:validAvatar, SubPrefs:SubPrefs, parseMovie:parseMovie, parseSeries:parseSeries, detailMeta:detailMeta, fmtDurationText:fmtDurationText, ageRatingText:ageRatingText, Scale:Scale, applyScale:applyScale};})();'),context);
   const api=context.window.testing;
   // Testes do motor de sync usam config falsa; o app publicado roda Local (config vazia).
   api.CONFIG.SUPABASE_URL='https://project.example'; api.CONFIG.SUPABASE_ANON_KEY='public-test-key';
   api.Sync.afterLogin=()=>Promise.resolve(); // testes de afterLogin restauram o comportamento via protótipo abaixo
-  return {...api,memory,pending,elements,intervals,timeouts,document};
+  return {...api,memory,pending,elements,intervals,timeouts,document,win:context.window};
 }
 function account(h,user='alice',server='https://example.com') {
   const c={server,username:user,password:'private'};h.Xtream.setCreds(c);h.Sync.selectAccount(c);return c;
@@ -555,4 +556,34 @@ test('legendas: preferência por perfil, idioma, tamanho/fundo e faixa lembrada'
   assert.match(html,/id="screen-profiles"/);
   assert.match(source,/Quem está assistindo\?/);
   assert.doesNotMatch(source,/Minha lista/);
+});
+
+/* ---- Android v5: escala, fileiras e foco (Fold fechado) ---- */
+test('Android v5: applyScale não escala com a camada Android (Scale.s=1)',()=>{
+  const h=harness();
+  h.win.innerWidth=344; h.win.innerHeight=882; // Fold fechado
+  h.document.body.className='and-portrait and-phone';
+  h.applyScale();
+  assert.equal(h.Scale.s,1);
+  assert.equal(h.elements.app.style.transform,'none');
+  // Sem a classe Android (LG/TV), a escala real do palco volta.
+  h.document.body.className='';
+  h.applyScale();
+  assert.ok(Math.abs(h.Scale.s-Math.min(344/1920,882/1080))<1e-9);
+  assert.match(h.elements.app.style.transform,/^scale\(0\.17/);
+});
+test('Android v5: positionRow usa a largura real medida, não ROWS_W=1800',()=>{
+  const h=harness();
+  h.win.innerWidth=344; h.win.innerHeight=882;
+  h.document.body.className='and-portrait and-phone';
+  h.applyScale(); // Scale.s=1 no Android
+  const track={style:{}};
+  const cards=Array.from({length:10},()=>({style:{}}));
+  const row={el:{getBoundingClientRect:()=>({width:344}),_cards:cards,_track:track},focus:5};
+  h.Home.positionRow(row);
+  // --card-zoom 0.467 (stub): vis=floor((344-80*0.467)/(220*0.467))=2,
+  // off=min(5-1, 10-2)=4 -> -880px. Com a constante antiga de TV
+  // (1800) seriam 7 visíveis e off=3 (-660px), e o card em foco ficava
+  // fora da tela no Fold fechado.
+  assert.equal(track.style.transform,'translate3d(-880px,0,0)');
 });

@@ -202,11 +202,23 @@
 
   var Scale = { s: 1 };
   function applyScale() {
+    var app = $('app');
+    // Android (v5): a camada android.js já usa layout fluido em 100% da
+    // viewport real (sem palco escalado). Aplicar scale() aqui deixaria
+    // Scale.s ≈ 0,2 no celular, o que infla os deltas de ensureVisible e
+    // quebra a rolagem (o #app teria o transform reaplicado por cima do
+    // 'none' do overlay a cada resize). Na LG/TV o palco escalado segue.
+    var bodyCls = (typeof document !== 'undefined' && document.body && document.body.className) || '';
+    if (/(^|\s)and-(tv|phone|tablet|portrait|player)(\s|$)/.test(bodyCls)) {
+      Scale.s = 1;
+      if (app) { app.style.webkitTransform = 'none'; app.style.transform = 'none'; }
+      return;
+    }
     var w = window.innerWidth || 1920, h = window.innerHeight || 1080;
     var s = Math.min(w / 1920, h / 1080);
     if (!isFinite(s) || s <= 0) s = 1;
     Scale.s = s;
-    var app = $('app'), t = 'scale(' + s + ')';
+    var t = 'scale(' + s + ')';
     app.style.webkitTransform = t; app.style.transform = t;
   }
 
@@ -2063,7 +2075,9 @@
       if (idx < i0 || idx > i1) {
         var e = this.pool[k];
         delete this.pool[k];
-        if (Focus.cur === e) e.classList.remove('focused');
+        // v5: só tirar a classe deixava Focus.cur apontando para uma
+        // célula reciclada/oculta; o menu e o foco quebravam no scroll.
+        if (Focus.cur === e) Focus.clear();
         e.style.display = 'none'; e._gi = null;
         this.free.push(e);
       }
@@ -2610,6 +2624,21 @@
     positionRow: function (r) {
       if (!r.el) return;
       var cards = r.el._cards, n = cards.length, vis = Math.floor((ROWS_W - ROW_LEFT) / ROW_STEP);
+      // v5: ROWS_W = 1800 é a largura da TV; no Fold fechado só cabem ~3
+      // cards e o cálculo fixo travava a fileira (offset além do fim).
+      // Mede a largura real da fileira e o passo visual do card
+      // (passo lógico × zoom da grade × escala do palco).
+      try {
+        var w = r.el.getBoundingClientRect ? r.el.getBoundingClientRect().width : 0;
+        var zoom = 1;
+        if (typeof getComputedStyle === 'function') {
+          var z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--card-zoom'));
+          if (isFinite(z) && z > 0) zoom = z;
+        }
+        var step = ROW_STEP * zoom * (Scale.s || 1);
+        var left = ROW_LEFT * zoom * (Scale.s || 1);
+        if (w > 0 && step > 0) vis = Math.max(1, Math.floor((w - left) / step));
+      } catch (e) {}
       var off = Math.min(Math.max(0, r.focus - 1), Math.max(0, n - vis));
       var t = 'translate3d(' + (-off * ROW_STEP) + 'px,0,0)';
       r.el._track.style.webkitTransform = t; r.el._track.style.transform = t;

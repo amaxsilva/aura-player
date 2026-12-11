@@ -9,6 +9,7 @@
   --app-w: 100vw;
   --app-h: 100vh;
   --card-zoom: 0.6;
+  --grid-zoom: var(--card-zoom); /* v5: grade usa zoom menor no portrait (android.js) */
   --pad: clamp(16px, 4vw, 80px);
   --rail-w: clamp(64px, 5.8vw, 110px);
   --nav-h: 68px;
@@ -211,10 +212,10 @@ body.and-keyboard .login-left { display: none; }
 #grid, .top-categories #grid {
   left: var(--pad); top: 118px;
   width: calc(100% - 64px);
-  width: calc(100% - 2 * var(--pad) / var(--card-zoom));
+  width: calc(100% - 2 * var(--pad) / var(--grid-zoom));
   height: calc(100% - 130px);
-  height: calc(100% - 130px / var(--card-zoom));
-  zoom: var(--card-zoom);
+  height: calc(100% - 130px / var(--grid-zoom));
+  zoom: var(--grid-zoom);
 }
 .grid-state { left: var(--pad); right: var(--pad); top: 34%; }
 
@@ -249,7 +250,7 @@ body.and-keyboard .login-left { display: none; }
 .top-categories .grid-head { left: var(--pad); right: var(--pad); top: 8px; height: 76px; }
 .top-categories #grid-title { font-size: clamp(19px, 1.8vw, 32px); max-width: 72%; }
 .top-categories #grid-selected { top: 38px; }
-.top-categories #grid { top: 86px; height: calc(100% - 98px); height: calc(100% - 98px / var(--card-zoom)); }
+.top-categories #grid { top: 86px; height: calc(100% - 98px); height: calc(100% - 98px / var(--grid-zoom)); }
 .top-categories #grid-state { left: var(--pad); right: var(--pad); top: 30%; }
 
 /* ---------- Detalhes ---------- */
@@ -494,7 +495,10 @@ body.and-portrait .top-categories #search-input { height: 48px; font-size: 16px;
 body.and-portrait #cat-list,
 body.and-portrait .top-categories #cat-list {
   left: calc(var(--pad) - 10px); right: 0; width: auto;
-  top: calc(var(--cat-h) - 56px); bottom: auto; height: 52px;
+  /* v5: ancorada ao fim da busca (top 52px + input 48px = 100px, +8px de
+     respiro). Antes, calc(var(--cat-h) - 56px) dava 82px no mínimo e a
+     faixa de categorias cobria a busca. */
+  top: 108px; bottom: auto; height: 52px;
   margin: 0; padding: 4px 10px; white-space: nowrap;
   overflow-x: auto; overflow-y: hidden;
   -webkit-overflow-scrolling: touch; touch-action: pan-x; scrollbar-width: none;
@@ -524,7 +528,7 @@ body.and-portrait #grid-title { font-size: clamp(19px, 4.4vw, 28px); max-width: 
 body.and-portrait #grid-selected, body.and-portrait .grid-epg { top: 38px; font-size: 13px; }
 body.and-portrait #grid,
 body.and-portrait .top-categories #grid {
-  top: 82px; height: calc(100% - 92px); height: calc(100% - 92px / var(--card-zoom));
+  top: 82px; height: calc(100% - 92px); height: calc(100% - 92px / var(--grid-zoom));
 }
 body.and-portrait .grid-state,
 body.and-portrait .top-categories .grid-state { top: 110px; }
@@ -671,6 +675,10 @@ body.and-native-player #video { display: none; }
 body.and-native-player #screen-player { background: transparent; }
 body.and-native-player #app { background: transparent; }
 body.and-native-player .screen { background: transparent; }
+/* v5: com o player ativo, html/body também precisam ser transparentes —
+   o fundo opaco #07090e cobria o PlayerView nativo (som sem imagem). */
+html.and-player, body.and-player { background: transparent; }
+body.and-player #app, body.and-player #screen-player { background: transparent; }
 body.and-native-player #screen-login,
 body.and-native-player #screen-home,
 body.and-native-player #screen-detail,
@@ -679,12 +687,14 @@ body.and-native-player #screen-settings,
 body.and-native-player #screen-privacy { background: #07090e; }
 
 /* Cabeçalho da grade portrait mais compacto, sem título duplicado */
-body.and-portrait { --cat-h: clamp(138px, 18.5vh, 168px); }
+/* v5: --cat-h mínimo de 168px (antes 138px) para a faixa de categorias
+   caber abaixo da busca sem sobrepor nada. */
+body.and-portrait { --cat-h: clamp(168px, 18.5vh, 190px); }
 body.and-portrait #grid-selected { display: none; }
 body.and-portrait .grid-head,
 body.and-portrait .top-categories .grid-head { height: 48px; }
 body.and-portrait #grid,
 body.and-portrait .top-categories #grid {
-  top: 64px; height: calc(100% - 74px); height: calc(100% - 74px / var(--card-zoom));
+  top: 64px; height: calc(100% - 74px); height: calc(100% - 74px / var(--grid-zoom));
 }
 body.and-portrait .grid-epg { top: 34px; }

@@ -52,7 +52,13 @@
     var root = document.documentElement;
     root.style.setProperty('--app-w', w + 'px');
     root.style.setProperty('--app-h', h + 'px');
-    root.style.setProperty('--card-zoom', String(cardZoom(w)));
+    var cz = cardZoom(w);
+    root.style.setProperty('--card-zoom', String(cz));
+    // v5: a grade usa zoom menor só no portrait (~0,8×) para caberem
+    // 2 fileiras legíveis; fileiras e TV mantêm o zoom cheio.
+    root.style.setProperty('--grid-zoom',
+      String(portraitMode() ? Math.round(cz * 0.8 * 1000) / 1000 : cz));
+    root.classList.toggle('and-player', playerActive);
 
     var cls = 'and-tv';
     if (!isTv()) cls = Math.min(w, h) <= 500 ? 'and-phone' : 'and-tablet';
@@ -267,6 +273,9 @@
 
     window.__AuraNativePlayerEvent = function (o) {
       if (!o) return;
+      // v5: guarda o estado anterior antes de aplicar o evento — o bloco
+      // 'state' abaixo precisa saber se o proxy estava pausado.
+      var wasPaused = st.paused;
       if (typeof o.position === 'number') st.position = o.position;
       if (o.duration === null) st.duration = NaN;
       else if (typeof o.duration === 'number') st.duration = o.duration;
@@ -280,7 +289,21 @@
         trackListeners.slice().forEach(function (fn) { try { fn(); } catch (e) {} });
         return;
       }
-      if (o.type === 'state') return;
+      if (o.type === 'state') {
+        // v5 (defensivo): o nativo emite 'state' com posição a cada 500 ms.
+        // Se o 'playing' se perder no caminho, a base fica em 'loading'
+        // para sempre (togglePlay bloqueado, OSD nunca some). Posição
+        // avançando + não pausado = tocando de fato: reemite 'playing' e
+        // 'timeupdate' a partir do estado, sem depender do evento.
+        if (typeof o.paused === 'boolean' && !o.paused) {
+          if (wasPaused) { st.paused = false; st.error = null; dispatch('playing'); }
+          if (typeof o.position === 'number' && o.position !== st._lastTuPos) {
+            st._lastTuPos = o.position;
+            dispatch('timeupdate');
+          }
+        }
+        return;
+      }
       if (o.type === 'playing') { st.paused = false; st.error = null; }
       if (o.type === 'pause' && st.wantPlay && !st.ended) return; // buffering não é pausa
       if (o.type === 'seeked') st.seeking = false;
@@ -494,8 +517,9 @@
 
   window.addEventListener('resize', classify);
   if (window.visualViewport) {
+    // v5: só resize — reclassificar no evento scroll do visualViewport
+    // (teclado/pinch/scroll) reancorava menu e grade no meio da rolagem.
     window.visualViewport.addEventListener('resize', classify);
-    window.visualViewport.addEventListener('scroll', classify);
   }
   window.addEventListener('orientationchange', function () {
     setTimeout(classify, 60);
@@ -550,6 +574,54 @@
   var drag = null;
   var suppressClickUntil = 0;
 
+  // =====================================================================
+  // Long-press favoritar (v5): segurar ~500 ms sem mover >10 px sobre um
+  // card (.cell) alterna o favorito, vibra e suprime o clique seguinte
+  // (para não abrir o detalhe). Antes só existia pela tecla RED/botão.
+  // =====================================================================
+  var lp = null; // {x, y, cell, timer, fired}
+  function lpCell(t) {
+    var n = t;
+    while (n && n !== document.body) {
+      if (n.classList && n.classList.contains('cell')) return n;
+      n = n.parentNode;
+    }
+    return null;
+  }
+  function lpZone(cell) {
+    var n = cell;
+    while (n && n !== document.body) {
+      if (n.id === 'grid') return 'grid';
+      if (n.id === 'rows-viewport') return 'rows';
+      n = n.parentNode;
+    }
+    return null;
+  }
+  function cancelLp() {
+    if (lp && lp.timer) clearTimeout(lp.timer);
+    lp = null;
+  }
+  function startLp(t, x, y) {
+    cancelLp();
+    var cell = lpCell(t);
+    if (!cell) return;
+    lp = {x: x, y: y, cell: cell, fired: false, timer: null};
+    lp.timer = setTimeout(function () {
+      if (!lp) return;
+      var zone = lpZone(lp.cell);
+      var a = app();
+      if (zone && a && a.Home && a.Home.toggleFavFocused) {
+        a.Home.toggleFavFocused(zone);
+        try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) {}
+        // Suprime o clique de "soltar" e qualquer arrastar posterior.
+        suppressClickUntil = Date.now() + 600;
+        drag = null;
+        lp.fired = true;
+      }
+      lp = null;
+    }, 500);
+  }
+
   function inNativeScroll(t) {
     var n = t;
     while (n && n !== document.body) {
@@ -567,19 +639,21 @@
   }
 
   document.addEventListener('touchstart', function (ev) {
-    if (ev.touches.length !== 1) { drag = null; return; }
+    if (ev.touches.length !== 1) { drag = null; cancelLp(); return; }
     var t = ev.target;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { drag = null; return; }
-    if (inNativeScroll(t)) { drag = null; return; }
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { drag = null; cancelLp(); return; }
+    if (inNativeScroll(t)) { drag = null; cancelLp(); return; }
     drag = {
       x: ev.touches[0].clientX, y: ev.touches[0].clientY,
       accX: 0, accY: 0, moved: false
     };
+    startLp(t, drag.x, drag.y);
   }, {passive: true});
 
   document.addEventListener('touchmove', function (ev) {
     if (!drag || ev.touches.length !== 1) return;
     var x = ev.touches[0].clientX, y = ev.touches[0].clientY;
+    if (lp && (Math.abs(x - lp.x) > 10 || Math.abs(y - lp.y) > 10)) cancelLp();
     var dx = x - drag.x, dy = y - drag.y;
     drag.x = x; drag.y = y;
     if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
@@ -592,6 +666,7 @@
   }, {passive: true});
 
   document.addEventListener('touchend', function () {
+    cancelLp();
     if (drag && drag.moved) suppressClickUntil = Date.now() + 450;
     drag = null;
   }, {passive: true});

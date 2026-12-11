@@ -861,6 +861,225 @@ function wideFlows(ctx) {
   ];
 }
 
+/* ---------------- fluxos v5 (correções mobile 2026-12-11) ---------------- */
+function v5Flows(ctx) {
+  const { browser, origin, external } = ctx;
+  return [
+    ['v5-fileiras-fold-fechado', async () => {
+      const { context, page } = await seededPage(browser, origin,
+        { width: 344, height: 882 }, { external, mobile: true });
+      try {
+        await waitFor(page, () => page.evaluate(() => {
+          const a = window.__AuraApp;
+          return a && a.Home && a.Home.rows && a.Home.rows.length > 0 &&
+            a.Home.rows[0].state === 'ready' && a.Home.rows[0].el ? true : null;
+        }), 'primeira fileira pronta', 9000);
+        const res = await page.evaluate(() => {
+          const a = window.__AuraApp;
+          const row = a.Home.rows[a.Home.rowIdx];
+          const cards = row.el._cards;
+          const target = Math.min(5, cards.length - 1);
+          a.Home.onRowFocus(row, target);
+          a.Focus.set(cards[target], { noScroll: true });
+          const vp = row.el.getBoundingClientRect();
+          const r = cards[target].getBoundingClientRect();
+          return {
+            n: cards.length, target,
+            vis: r.left >= vp.left - 1 && r.right <= vp.right + 1,
+            left: Math.round(r.left), right: Math.round(r.right),
+            vpLeft: Math.round(vp.left), vpRight: Math.round(vp.right),
+            transform: row.el._track.style.transform,
+            appTransform: getComputedStyle(document.getElementById('app')).transform,
+          };
+        });
+        assert(res.n >= 4, `fileira deveria ter ao menos 4 cards; n=${res.n}`);
+        assert(res.appTransform === 'none',
+          `#app não deveria ter scale() no Android; transform=${res.appTransform}`);
+        assert(res.vis, `card em foco deveria estar visível na fileira; ${JSON.stringify(res)}`);
+        assert(res.transform !== 'translate3d(0px,0,0)' && res.transform !== 'translate3d(0,0,0)',
+          `fileira deveria ter rolado p/ o card em foco; transform=${res.transform}`);
+        await shot(page, '14-v5-fileiras-344x882');
+      } finally { await context.close(); }
+    }],
+
+    ['v5-longpress-favoritar-grade', async () => {
+      const { context, page } = await seededPage(browser, origin,
+        { width: 344, height: 882 }, { external, mobile: true });
+      try {
+        await tapLabel(page, 'Filmes', { prefer: 'menu' });
+        await waitFor(page, async () => (await gridNames(page)).length > 0, 'grade de Filmes');
+        const before = await page.evaluate(() => {
+          const a = window.__AuraApp;
+          const it = a.Home.grid.items[0];
+          return { fav: a.Store.isFav(it.type, it.id), name: it.name };
+        });
+        // Long-press real (~600 ms, sem mover) no primeiro card da grade.
+        await page.evaluate(() => {
+          const cell = document.querySelector('#grid .cell');
+          const r = cell.getBoundingClientRect();
+          const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+          const t = new Touch({ identifier: 1, target: cell, clientX: cx, clientY: cy });
+          cell.dispatchEvent(new TouchEvent('touchstart',
+            { bubbles: true, cancelable: true, touches: [t], targetTouches: [t], changedTouches: [t] }));
+          window.__lpTouch = { cell, t };
+        });
+        await sleep(700);
+        await page.evaluate(() => {
+          const { cell, t } = window.__lpTouch;
+          cell.dispatchEvent(new TouchEvent('touchend',
+            { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [t] }));
+          // O clique de "soltar" deve ser suprimido (não abrir o detalhe).
+          cell.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        });
+        await sleep(400);
+        const after = await page.evaluate(() => {
+          const a = window.__AuraApp;
+          const it = a.Home.grid.items[0];
+          return {
+            fav: a.Store.isFav(it.type, it.id),
+            screen: [...document.querySelectorAll('.screen.active')].map((e) => e.id)[0] || null,
+          };
+        });
+        assert(after.fav !== before.fav,
+          `long-press deveria alternar o favorito de "${before.name}"; antes=${before.fav} depois=${after.fav}`);
+        assert(after.screen === 'screen-home',
+          `long-press não deveria abrir o detalhe; tela=${after.screen}`);
+      } finally { await context.close(); }
+    }],
+
+    ['v5-busca-categorias-sem-sobrepor', async () => {
+      const { context, page } = await seededPage(browser, origin,
+        { width: 344, height: 882 }, { external, mobile: true });
+      try {
+        await tapLabel(page, 'Filmes', { prefer: 'menu' });
+        await waitFor(page, async () => (await gridNames(page)).length > 0, 'grade de Filmes');
+        const geo = await page.evaluate(() => {
+          const s = document.getElementById('search-input').getBoundingClientRect();
+          const c = document.getElementById('cat-list').getBoundingClientRect();
+          // --cat-h vale no body (herdado pela #cat-list), não no <html>.
+          // getPropertyValue devolve o clamp() literal; a altura real da
+          // coluna é o valor resolvido.
+          const catH = getComputedStyle(document.getElementById('cat-list'))
+            .getPropertyValue('--cat-h').trim();
+          const catColH = Math.round(document.getElementById('cat-col').getBoundingClientRect().height);
+          return {
+            searchBottom: Math.round(s.bottom), catTop: Math.round(c.top),
+            catH, catColH,
+          };
+        });
+        assert(geo.catTop >= geo.searchBottom,
+          `faixa de categorias não deveria cobrir a busca; busca termina em ${geo.searchBottom}px, categorias começam em ${geo.catTop}px`);
+        assert(parseFloat(geo.catH) >= 168 || geo.catColH >= 168,
+          `--cat-h deveria ter mínimo de 168px; valor=${geo.catH} altura real da coluna=${geo.catColH}px`);
+        await shot(page, '14-v5-busca-344x882');
+      } finally { await context.close(); }
+    }],
+
+    ['v5-grade-zoom-menor-2-fileiras', async () => {
+      const { context, page } = await seededPage(browser, origin,
+        { width: 344, height: 882 }, { external, mobile: true });
+      try {
+        await tapLabel(page, 'Filmes', { prefer: 'menu' });
+        await waitFor(page, async () => (await gridNames(page)).length > 0, 'grade de Filmes');
+        const z = await page.evaluate(() => {
+          const cs = getComputedStyle(document.documentElement);
+          const card = parseFloat(cs.getPropertyValue('--card-zoom'));
+          const grid = parseFloat(cs.getPropertyValue('--grid-zoom'));
+          const g = document.getElementById('grid').getBoundingClientRect();
+          const cells = [...document.querySelectorAll('#grid .cell')]
+            .filter((c) => c.style.display !== 'none');
+          const rows = new Set(cells.filter((c) => {
+            const r = c.getBoundingClientRect();
+            return r.bottom <= g.bottom + 1 && r.top >= g.top - 1;
+          }).map((c) => Math.round(c.getBoundingClientRect().top)));
+          return { card, grid, ratio: grid / card, visibleRows: rows.size, cells: cells.length };
+        });
+        assert(z.ratio > 0.7 && z.ratio < 0.9,
+          `--grid-zoom deveria ser ~0,8× --card-zoom no portrait; card=${z.card} grid=${z.grid} razão=${z.ratio.toFixed(3)}`);
+        assert(z.visibleRows >= 2,
+          `grade deveria mostrar ao menos 2 fileiras inteiras no Fold fechado; visíveis=${z.visibleRows} células=${z.cells}`);
+      } finally { await context.close(); }
+    }],
+
+    ['v5-player-transparente-e-state-recupera', async () => {
+      const { page } = ctx;
+      await ensureHome(page);
+      await tapLabel(page, 'Filmes', { prefer: 'menu' });
+      await waitFor(page, async () => (await gridNames(page)).includes('Filme Alfa Mock') || null,
+        'Filme Alfa Mock na grade', 9000);
+      await tapCard(page, 'Filme Alfa Mock');
+      await waitState(page, (x) => x.screen === 'screen-detail', 'detalhe do filme');
+      await page.evaluate(() => window.__E2E_NATIVE__ && window.__E2E_NATIVE__.clear());
+      await tapSelector(page, '[data-fid="d-play"]', 'botão Assistir');
+      await assertPlaying(page, `/movie/${CREDS.username}/${CREDS.password}/1001.mp4`, 'filme v5');
+      const bg = await page.evaluate(() => {
+        const cs = (el) => getComputedStyle(el).backgroundColor;
+        return {
+          html: cs(document.documentElement), body: cs(document.body),
+          app: cs(document.getElementById('app')),
+          player: cs(document.getElementById('screen-player')),
+          htmlClass: document.documentElement.className,
+        };
+      });
+      assert(bg.html === 'rgba(0, 0, 0, 0)' && bg.body === 'rgba(0, 0, 0, 0)',
+        `html/body deveriam ser transparentes com o player ativo (PlayerView atrás); html=${bg.html} body=${bg.body} app=${bg.app} player=${bg.player} classes=${bg.htmlClass}`);
+      // Simula o 'playing' perdido: proxy diz pausado + base travada em
+      // 'loading'; só um evento 'state' com posição avançando deve
+      // recuperar 'playing' e o timeupdate.
+      const rec = await page.evaluate(() => {
+        const a = window.__AuraApp;
+        window.__AuraNativePlayerEvent({ type: 'pause', position: 40, duration: 5400, buffered: 70, paused: true, ended: false, live: false });
+        a.Player.setState('loading');
+        window.__AuraNativePlayerEvent({ type: 'state', position: 42, duration: 5400, buffered: 70, paused: false, ended: false, live: false });
+        return { state: a.Player.state, lastTime: a.Player.lastTime };
+      });
+      assert(rec.state === 'playing',
+        `evento 'state' com posição avançando deveria tirar o player de 'loading'; state=${rec.state}`);
+      assert(rec.lastTime === 42,
+        `timeupdate do 'state' deveria atualizar a posição; lastTime=${rec.lastTime}`);
+      // Controles voltam a funcionar: pausar chama a ponte.
+      await ensureOsd(page);
+      await tapSelector(page, '#p-play', 'pausar após recuperação');
+      await waitFor(page, async () => (await nativeCalls(page, 'playerPause')).length > 0 || null,
+        'playerPause chamado após recuperação do state');
+      await back(page);
+      await waitState(page, (x) => x.screen === 'screen-detail', 'Voltar do player ao detalhe');
+      await ensureHome(page);
+    }],
+
+    ['v5-menu-estavel-apos-scroll-grade', async () => {
+      const { context, page } = await seededPage(browser, origin,
+        { width: 344, height: 882 }, { external, mobile: true });
+      try {
+        await tapLabel(page, 'Filmes', { prefer: 'menu' });
+        await waitFor(page, async () => (await gridNames(page)).length > 0, 'grade de Filmes');
+        await page.evaluate(() => window.__AuraApp.Home.grid.page(1));
+        await sleep(300);
+        await page.evaluate(() => window.__AuraApp.Home.grid.page(1));
+        await sleep(300);
+        await page.evaluate(() => window.__AuraApp.Home.grid.page(-1));
+        await sleep(400);
+        const chk = await page.evaluate(() => {
+          const a = window.__AuraApp;
+          const cur = a.Focus.cur;
+          const inDoc = !!cur && document.contains(cur);
+          const vis = inDoc && cur.getBoundingClientRect().width > 0 && cur.style.display !== 'none';
+          return {
+            hasCur: !!cur, inDoc, vis,
+            gi: cur ? cur._gi : null, gridFocus: a.Home.grid.focus,
+          };
+        });
+        assert(chk.hasCur && chk.inDoc && chk.vis,
+          `foco deveria ser uma célula visível após rolar a grade (não reciclada); ${JSON.stringify(chk)}`);
+        assert(chk.gi === chk.gridFocus,
+          `célula em foco deveria ser a da grade; _gi=${chk.gi} grid.focus=${chk.gridFocus}`);
+        await checkMenuGeometry(page, NARROW_MENU, 'barra após scroll da grade');
+        await shot(page, '14-v5-menu-apos-scroll');
+      } finally { await context.close(); }
+    }],
+  ];
+}
+
 /* ---------------- runner ---------------- */
 async function main() {
   fs.mkdirSync(SHOTS, { recursive: true });
@@ -896,7 +1115,7 @@ async function main() {
     await waitFor(page, () => page.evaluate(() =>
       document.getElementById('boot').classList.contains('hidden')), 'boot inicial');
     const ctx = { page, browser, origin: mock.origin, external };
-    const flows = [...mainFlows(ctx), ...playerFlows(ctx), ...wideFlows(ctx)]
+    const flows = [...mainFlows(ctx), ...playerFlows(ctx), ...wideFlows(ctx), ...v5Flows(ctx)]
       .filter(([name]) => !process.env.E2E_ONLY || name.includes(process.env.E2E_ONLY));
     for (const [name, fn] of flows) {
       currentNotes = [];
