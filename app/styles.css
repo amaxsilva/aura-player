@@ -112,7 +112,7 @@ html, body {
 .nav-bottom { position: absolute; left: 0; bottom: 50px; width: 100%; }
 .nav-item {
   position: relative; height: 80px; margin: 6px 16px; border-radius: 16px;
-  color: #9aa3b8; white-space: nowrap; overflow: hidden; cursor: pointer;
+  color: #6f788d; white-space: nowrap; overflow: hidden; cursor: pointer;
 }
 .nav-item svg { position: absolute; left: 21px; top: 20px; width: 40px; height: 40px; }
 .nav-item .lbl { position: absolute; left: 84px; top: 0; line-height: 80px; font-size: 29px; font-weight: 700; opacity: 0; }
@@ -137,11 +137,6 @@ html, body {
 #hero-bg {
   position: absolute; right: 0; top: 0; width: 1300px; height: 660px;
   background-color: #07090e; background-size: cover; background-position: center 20%; background-repeat: no-repeat;
-}
-#hero-bg.poster {
-  background-size: auto 100%; background-position: right top;
-  -webkit-mask-image: -webkit-linear-gradient(left, rgba(0,0,0,0) 62%, rgba(0,0,0,1) 85%);
-  -webkit-mask-image: linear-gradient(to right, rgba(0,0,0,0) 62%, rgba(0,0,0,1) 85%);
 }
 .hero-shade {
   position: absolute; left: 0; top: 0; width: 1810px; height: 660px;
@@ -179,7 +174,7 @@ html, body {
 .rows-state .spinner { margin: 0 auto 26px; }
 .rows-state.no-spin .spinner { display: none; }
 #rows-state-msg { font-size: 28px; color: #9aa3b8; margin-bottom: 26px; }
-.rows-hint { position: absolute; right: 60px; top: 40px; font-size: 20px; color: #a7b0c2; }
+.rows-hint { position: absolute; right: 60px; top: 40px; font-size: 20px; color: #5d657a; }
 
 /* ---------- Cards ---------- */
 .cell { position: absolute; cursor: pointer; }
@@ -202,7 +197,7 @@ html, body {
 .cell-prog { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.22); overflow: hidden; }
 .cell-prog i { display: block; height: 100%; background: #3ee0c5; }
 .cell-fav { position: absolute; right: 10px; top: 8px; font-size: 28px; color: #ffcf6b; text-shadow: 0 2px 6px rgba(0,0,0,.8); }
-.cell-name { margin-top: 12px; height: 34px; font-size: 22px; color: #a7b0c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell-name { margin-top: 12px; height: 34px; font-size: 22px; color: #7d869b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cell.focused .cell-art {
   -webkit-transform: scale(1.07); transform: scale(1.07);
   box-shadow: 0 0 0 4px #fff, 0 0 0 10px rgba(62,224,197,0.35), 0 18px 44px rgba(0,0,0,0.7);
@@ -234,7 +229,7 @@ html, body {
   font-size: 26px; color: #9aa3b8; white-space: nowrap; overflow: hidden; cursor: pointer;
 }
 .cat-name { display: block; overflow: hidden; text-overflow: ellipsis; }
-.cat-count { position: absolute; right: 20px; top: 19px; font-size: 21px; color: #a7b0c2; }
+.cat-count { position: absolute; right: 20px; top: 19px; font-size: 21px; color: #5d657a; }
 .cat-item.pseudo { color: #c9cfdd; }
 .cat-item.selected { color: #fff; font-weight: 700; background: rgba(62,224,197,0.12); }
 .cat-item.selected .cat-count { color: #3ee0c5; }
@@ -245,7 +240,7 @@ html, body {
 .grid-head { position: absolute; left: 40px; top: 48px; right: 50px; height: 80px; white-space: nowrap; }
 #grid-title { display: inline-block; max-width: 940px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; font-size: 44px; font-weight: 800; color: #fff; }
 #grid-count { margin-left: 20px; font-size: 24px; color: #3ee0c5; vertical-align: middle; }
-.grid-hint { position: absolute; right: 0; top: 18px; font-size: 20px; color: #a7b0c2; }
+.grid-hint { position: absolute; right: 0; top: 18px; font-size: 20px; color: #5d657a; }
 .vgrid { position: absolute; left: 24px; top: 140px; width: 1370px; height: 930px; overflow: hidden; }
 .vg-track {
   position: absolute; left: 0; top: 0; width: 100%;
@@ -397,14 +392,195 @@ html, body {
   border-left: 6px solid #3ee0c5;
 }
 
-/* ---------- 2.0: disclaimer, perfis, EPG, privacidade ---------- */
-.login-disclaimer { margin-top: 26px; font-size: 23px; line-height: 1.45; color: #a7b0c2; max-width: 700px; }
-.login-profiles-h { font-size: 22px; color: #a7b0c2; margin-bottom: 12px; }
-#login-profiles { margin-bottom: 26px; }
-#login-profiles:empty { margin-bottom: 0; }
-.login-profile { display: block; margin: 0 0 12px; text-align: center; overflow: hidden; text-overflow: ellipsis; }
+
+/* Filmes e Séries: categorias superiores + grade. TV/Favoritos mantêm seu layout. */
+#browse-section-title { display: none; }
+.top-categories #browse-section-title {
+  display: block; position: absolute; left: 44px; top: 28px; margin: 0;
+  max-width: 1000px; font-size: 44px; line-height: 58px; color: #fff;
+}
+.top-categories #cat-col { left: 0; top: 0; width: 1810px; height: 180px; background: #07090e; }
+.top-categories .search-wrap { position: absolute; right: 50px; top: 24px; width: 520px; margin: 0; }
+.top-categories #search-input { height: 66px; font-size: 25px; }
+.top-categories .search-ico { top: 17px; }
+.top-categories #cat-list {
+  left: 24px; top: 106px; bottom: auto; width: 1760px; height: 74px;
+  margin: 0; padding: 6px 12px; white-space: nowrap; overflow: hidden;
+}
+.top-categories .cat-item {
+  display: inline-block; vertical-align: top; max-width: 380px;
+  height: 58px; margin: 0 6px; padding: 10px 24px; border-radius: 29px;
+  font-size: 25px; line-height: 38px; background: rgba(255,255,255,.055);
+}
+.top-categories .cat-name { display: inline-block; max-width: 280px; vertical-align: top; }
+.top-categories .cat-count { position: static; margin-left: 12px; font-size: 20px; vertical-align: top; }
+.top-categories .cat-item.selected { background: rgba(62,224,197,.16); color: #3ee0c5; }
+.top-categories .cat-item.focused { background: #eef1f7; color: #07090e; }
+.top-categories .cat-item.focused .cat-count { color: #4c5568; }
+.top-categories #grid-col { left: 0; top: 180px; width: 1810px; height: 900px; }
+.top-categories .grid-head { left: 44px; top: 10px; right: 50px; height: 55px; }
+.top-categories #grid-title { font-size: 32px; max-width: 1240px; }
+.top-categories #grid-count { font-size: 22px; }
+.top-categories .grid-hint { top: 7px; }
+.top-categories #grid { left: 24px; top: 65px; width: 1760px; height: 830px; }
+.top-categories #grid-state { left: 44px; top: 220px; right: 50px; }
+
+/* ---------- 1.1.0: leitura à distância e navegação pelo controle ---------- */
+#search-input { padding-right: 78px; }
+.search-clear { position:absolute; right:12px; top:12px; width:52px; height:52px; border-radius:50%; color:#dce4f4; background:#293246; cursor:pointer; }
+.search-clear svg { width:30px; height:30px; margin:11px; }
+.search-clear.focused { background:#eef1f7; color:#07090e; box-shadow:0 0 0 4px #3ee0c5; }
+.top-categories .search-clear { top:7px; }
+.cell-name { color:#b8c2d7; font-size:23px; }
+.cell.focused { z-index:5; }
+.cell.focused .cell-art { -webkit-transform:scale(1.045); transform:scale(1.045); box-shadow:0 0 0 5px #fff,0 0 0 10px rgba(62,224,197,.65),0 16px 34px rgba(0,0,0,.7); }
+.cell.focused .cell-name { color:#fff; }
+.cell-prog { height:8px; background:rgba(0,0,0,.65); border:1px solid rgba(255,255,255,.65); }
+.cell-fav { right:10px; top:10px; width:36px; height:36px; border-radius:50%; padding:6px; color:#ffb7cd; background:rgba(7,9,14,.87); }
+.cell-fav svg { width:24px; height:24px; }
+.cell-resume { position:absolute; bottom:30px; left:10px; right:10px; padding:5px 7px; border-radius:6px; background:rgba(7,9,14,.9); color:#fff; font-size:19px; line-height:25px; text-align:center; }
+.cat-item { color:#c1cadc; }
+.cat-count { color:#a3afc5; }
+.cat-item.selected { box-shadow:inset 4px 0 #3ee0c5; }
+.top-categories .cat-item.selected { box-shadow:inset 0 -4px #3ee0c5; background:rgba(62,224,197,.18); }
+.cat-item.focused, .top-categories .cat-item.focused { box-shadow:0 0 0 3px #3ee0c5; }
+#grid-selected { position:absolute; left:0; top:52px; right:0; color:#dce7f7; font-size:22px; line-height:27px; white-space:normal; }
+.top-categories .grid-head { height:110px; }
+.top-categories #grid-selected { top:44px; }
+.top-categories #grid { top:124px; height:770px; }
+.grid-hint { color:#a4b0c7; font-size:19px; }
+.top-categories #grid-title { max-width:1040px; }
+.d-meta, .d-line, .ep-meta, .s-text { color:#bbc5d8; }
+.d-plot { color:#c4cee0; }
+.d-actions { white-space:normal; }
+.d-actions .btn { margin-bottom:12px; }
+.btn-primary { font-weight:800; }
+#p-next { width:840px; max-width:860px; }
+#p-next .btn { font-size:25px; }
+@media (prefers-reduced-motion:reduce) {
+  .vg-track, .cell-art, .btn, .pbtn { -webkit-transition:none!important; transition:none!important; }
+}
+.btn-icon { display:inline-block; width:24px; height:24px; margin-right:12px; vertical-align:middle; }
+.btn-icon svg { width:24px; height:24px; display:block; }
+
+.s-row b { color:#a8b6cc; }
+
+/* ---------- 1.1.2: identidade Aura Play escolhida ---------- */
+.aura-brand .aura-logo { display:block; width:180px; height:180px; margin-bottom:24px; }
+.aura-brand .brand-name { font-size:88px; line-height:1; letter-spacing:-3px; color:#eef1f7; }
+.aura-brand .brand-name span { display:block; margin-top:14px; color:#3ee0c5; font-size:27px; line-height:1.2; letter-spacing:12px; }
+.boot { padding-top:0; }
+.boot .aura-brand { position:absolute; left:50%; top:50%; -webkit-transform:translate(-50%,-50%); transform:translate(-50%,-50%); }
+.boot .aura-logo { width:240px; height:240px; margin:0 auto 28px; }
+.nav-brand-logo { display:inline-block; width:60px; height:60px; margin:-5px 0 0 -5px; vertical-align:top; }
+.nav-logo .word { font-size:34px; line-height:32px; margin-left:16px; margin-top:0; }
+.nav-logo .word small { display:block; color:#3ee0c5; font-size:13px; line-height:20px; letter-spacing:6px; font-weight:700; }
+.about-brand-logo { display:block; width:90px; height:90px; margin:0 0 20px; }
+
+/* Abertura leve: sem vídeo, sem sobreposição e sem espera obrigatória. */
+@-webkit-keyframes aura-mark-enter { from { opacity:0; -webkit-transform:translateY(8px); } to { opacity:1; -webkit-transform:translateY(0); } }
+@keyframes aura-mark-enter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+@-webkit-keyframes aura-name-enter { from { opacity:0; } to { opacity:1; } }
+@keyframes aura-name-enter { from { opacity:0; } to { opacity:1; } }
+.startup-motion .screen.active .aura-logo, .startup-motion .screen.active .nav-brand-logo {
+  -webkit-animation:aura-mark-enter .6s ease-out both; animation:aura-mark-enter .6s ease-out both;
+}
+.startup-motion .screen.active .brand-name {
+  -webkit-animation:aura-name-enter .5s .08s ease-out both; animation:aura-name-enter .5s .08s ease-out both;
+}
+@media (prefers-reduced-motion:reduce) {
+  .startup-motion .screen.active .aura-logo, .startup-motion .screen.active .nav-brand-logo, .startup-motion .screen.active .brand-name {
+    -webkit-animation:none!important; animation:none!important;
+  }
+}
+
+/* Reserva espaço para a ampliação e o contorno da capa em foco. */
+.vgrid .cell-name { margin-top: 28px; }
+
+/* Performance: composição do foco/grade sem mudar o visual */
+.vg-track { will-change: transform; }
+.cell.focused .cell-art { will-change: transform; }
+.cell-art img { -webkit-transform: translateZ(0); transform: translateZ(0); }
+
+/* Portes LG/Samsung sobre a base em grade */
 .status.warn, .s-text.warn { color: #ffcf6b; }
 .grid-epg { position: absolute; left: 0; top: 62px; right: 0; font-size: 22px; color: #a7b0c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #p-banner-epg { font-size: 24px; color: #b9c0d2; margin-top: 6px; max-width: 1200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sync-dot.s-no-premium { background: #ffcf6b; }
 #privacy-content { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; padding: 70px 200px 80px; background: #07090e; }
+.d-ep-hint { margin: 4px 6px 0; font-size: 22px; color: #8c94a8; }
+.ep { padding-right: 300px; }
+.ep-badge { display: inline-block; margin-left: 18px; padding: 3px 14px; border-radius: 999px; background: rgba(62,224,197,0.16); color: #3ee0c5; font-size: 20px; font-weight: 800; }
+.ep-watch { position: absolute; right: 26px; top: 50%; margin-top: -30px; min-width: 220px; height: 60px; padding: 0 22px; border-radius: 999px; background: rgba(255,255,255,0.10); color: #fff; font-size: 22px; font-weight: 700; line-height: 60px; text-align: center; cursor: pointer; }
+.ep-watch.is-watched { background: rgba(62,224,197,0.18); color: #3ee0c5; }
+.ep-watch.focused { background: #fff; color: #07090e; box-shadow: 0 0 0 4px rgba(62,224,197,0.55); }
+.ep.focused .ep-badge { background: rgba(7,17,15,0.10); color: #067a68; }
+
+/* Selo de episódio novo na tela inicial/grade */
+.cell-new { position:absolute; left:10px; top:10px; padding:5px 12px; border-radius:999px; background:#3ee0c5; color:#06110f; font-size:18px; font-weight:800; line-height:24px; box-shadow:0 4px 14px rgba(0,0,0,.55); }
+
+/* Início leve: hero em duas camadas, sem máscara cara nem flash de pôster */
+#hero-bg, #hero-bg-next { position:absolute; right:0; top:0; width:1300px; height:660px; background-color:#07090e; background-size:cover; background-position:center 20%; background-repeat:no-repeat; }
+#hero-bg-next { opacity:0; -webkit-transition:opacity .25s ease-out; transition:opacity .25s ease-out; }
+/* Fallback sem backdrop largo: capa vertical (2:3) na lateral direita,
+   inteira e sem deformar; o shade por cima funde as bordas no fundo. */
+#hero-bg.hero-poster, #hero-bg-next.hero-poster { right:110px; top:24px; width:424px; height:636px; background-size:contain; background-position:center top; background-color:transparent; border-radius:18px; }
+.row { -webkit-transition:none; transition:none; }
+#rows-track { -webkit-transition:-webkit-transform .18s ease-out; transition:transform .18s ease-out; }
+.row-cards { -webkit-transition:-webkit-transform .16s ease-out; transition:transform .16s ease-out; }
+.cell-art { -webkit-transition:-webkit-transform .12s ease-out; transition:transform .12s ease-out; }
+.cell.focused .cell-art { box-shadow:0 0 0 5px #fff,0 0 0 10px rgba(62,224,197,.55); }
+#home-shortcuts { position:absolute; left:80px; top:500px; z-index:6; }
+#home-shortcuts.hidden { display:none; }
+.home-chip { display:inline-block; margin-right:14px; border:2px solid rgba(62,224,197,.45); padding:0 28px; height:58px; line-height:58px; border-radius:999px; background:rgba(11,15,24,.72); color:#dbe3f2; font-size:24px; font-weight:700; cursor:pointer; }
+.home-chip.focused { background:#eef1f7; color:#07090e; box-shadow:0 0 0 4px rgba(62,224,197,.65); }
+
+/* Olhinho mostrar/ocultar senha */
+.pass-wrap { position:relative; display:block; }
+.pass-wrap input { padding-right:84px; }
+.s-card .pass-wrap { max-width:700px; }
+.s-card .pass-wrap .s-input { max-width:none; }
+.pass-eye { position:absolute; right:10px; top:8px; width:60px; height:60px; border-radius:14px; color:#9aa3b8; cursor:pointer; }
+.pass-eye svg { width:34px; height:34px; margin:13px; display:block; }
+.pass-eye.focused { background:#eef1f7; color:#07090e; box-shadow:0 0 0 4px rgba(62,224,197,.65); }
+
+.s-card.focused { box-shadow:0 0 0 4px rgba(62,224,197,.65); }
+.boot { -webkit-transition:opacity .3s ease-out; transition:opacity .3s ease-out; }
+
+/* Perfis Premium: quem está assistindo */
+#screen-profiles { background:#07090e; }
+#profiles-content { position:absolute; left:0; top:0; width:1920px; height:1080px; padding:150px 220px; box-sizing:border-box; text-align:center; }
+.profiles-title { font-size:64px; color:#fff; margin:0 0 18px; }
+.profiles-sub { font-size:27px; line-height:1.5; color:#aeb8cc; max-width:1100px; margin:0 auto 60px; }
+.profiles-sub.warn { color:#f5c518; margin:44px auto 0; }
+.profiles-row { text-align:center; }
+.profile-tile { display:inline-block; vertical-align:top; width:250px; margin:0 26px; cursor:pointer; }
+.profile-avatar { width:220px; height:220px; margin:0 auto; border-radius:28px; font-size:92px; font-weight:800; line-height:220px; color:#07110f; }
+.profile-avatar.add { background:#141a28; color:#8c94a8; border:3px dashed #39435c; box-sizing:border-box; }
+.profile-name { margin-top:22px; font-size:32px; font-weight:700; color:#dbe3f2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.profile-tile.current .profile-name { color:#3ee0c5; }
+.profile-tile.focused .profile-avatar { box-shadow:0 0 0 6px #fff,0 0 0 12px rgba(62,224,197,.55); }
+.profile-tile.focused .profile-name { color:#fff; }
+.profiles-btns { margin-top:70px; }
+.profiles-form { max-width:760px; margin:0 auto; text-align:left; }
+.profiles-form .s-input { width:100%; box-sizing:border-box; }
+.profile-colors { margin:36px 0 8px; }
+.profile-swatch { display:inline-block; width:76px; height:76px; border-radius:20px; margin-right:20px; cursor:pointer; }
+.profile-swatch.selected { box-shadow:0 0 0 4px #07090e,0 0 0 8px #fff; }
+.profile-swatch.focused { box-shadow:0 0 0 5px #fff,0 0 0 10px rgba(62,224,197,.65); }
+.nav-avatar { position:absolute; left:24px; top:18px; width:44px; height:44px; border-radius:12px; font-size:21px; font-weight:800; line-height:44px; text-align:center; color:#07110f; overflow:hidden; }
+.profile-avatar.has-icon, .profile-avatar-opt.has-icon { line-height:0; }
+.profile-avatar.has-icon svg { width:176px; height:176px; margin:22px; display:block; }
+.nav-avatar.has-icon svg { width:38px; height:38px; margin:3px; display:block; }
+.profile-avatars { margin:26px 0 8px; }
+.profile-avatar-opt { display:inline-block; vertical-align:top; width:76px; height:76px; border-radius:20px; margin:0 14px 14px 0; cursor:pointer; text-align:center; font-size:34px; font-weight:800; line-height:76px; color:#07110f; overflow:hidden; }
+.profile-avatar-opt.has-icon svg { width:62px; height:62px; margin:7px; display:block; }
+.profile-avatar-opt.selected { box-shadow:0 0 0 4px #07090e,0 0 0 8px #fff; }
+.profile-avatar-opt.focused { box-shadow:0 0 0 5px #fff,0 0 0 10px rgba(62,224,197,.65); }
+
+/* Legendas do player HTML5 (quando a TV expõe faixas de texto) */
+#video::cue { color:#fff; font-family:sans-serif; }
+#video.sub-bg::cue { background:rgba(0,0,0,.75); }
+#video.sub-nobg::cue { background:transparent; text-shadow:0 2px 6px rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.95); }
+#video.sub-size-pequena::cue { font-size:72%; }
+#video.sub-size-normal::cue { font-size:100%; }
+#video.sub-size-grande::cue { font-size:145%; }
