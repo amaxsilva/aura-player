@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aura Player — Painel do dono</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+  <div class="brand">aura<span>.</span></div>
+  <h1>Painel do dono</h1>
+  <p class="muted">Gerencie os clientes Premium do Aura Player. Entre com a sua
+  conta Aura de administrador. Esta página pode ficar pública: quem autoriza
+  é o banco de dados, que só libera o painel para o administrador.</p>
+
+  <!-- Login -->
+  <section id="login-box" class="card">
+    <h2>Entrar</h2>
+    <form id="login-form">
+      <label for="login-email">E-mail da sua conta Aura</label>
+      <input id="login-email" type="email" autocomplete="username" required>
+      <label for="login-pass">Senha</label>
+      <input id="login-pass" type="password" autocomplete="current-password" required>
+      <p class="row"><button id="login-btn" class="primary" type="submit">Entrar no painel</button></p>
+    </form>
+    <p id="login-msg" class="msg" role="status"></p>
+
+    <hr>
+    <h2>Primeira vez? Criar minha conta Aura</h2>
+    <p class="muted">Crie a conta Aura com o seu e-mail. Atenção: criar a
+    conta <b>não</b> dá acesso ao painel — só entra quem for liberado como
+    administrador no banco de dados.</p>
+    <form id="signup-form">
+      <label for="signup-email">E-mail</label>
+      <input id="signup-email" type="email" autocomplete="email" required>
+      <label for="signup-pass">Senha (mínimo de 6 caracteres)</label>
+      <input id="signup-pass" type="password" autocomplete="new-password" minlength="6" required>
+      <label for="signup-pass2">Confirmar senha</label>
+      <input id="signup-pass2" type="password" autocomplete="new-password" minlength="6" required>
+      <p class="row"><button id="signup-btn" class="primary" type="submit">Criar minha conta Aura</button></p>
+    </form>
+    <p id="signup-msg" class="msg" role="status"></p>
+  </section>
+
+  <!-- Painel -->
+  <section id="panel" class="hidden">
+    <div class="topbar">
+      <p class="muted">Logado como <b id="who"></b></p>
+      <button id="logout-btn" type="button">Sair</button>
+    </div>
+
+    <div class="card">
+      <h2>Ativar / renovar Premium por 12 meses</h2>
+      <p class="muted">O cliente precisa já ter criado a conta Aura no app.
+      Digite o e-mail dessa conta. Se ele já tiver Premium ativo, soma
+      12 meses ao vencimento atual.</p>
+      <form id="grant-form">
+        <label for="grant-email">E-mail da conta Aura do cliente</label>
+        <input id="grant-email" type="email" placeholder="cliente@email.com" required>
+        <div class="row">
+          <div>
+            <label for="grant-amount">Valor pago (opcional)</label>
+            <input id="grant-amount" type="text" inputmode="decimal" placeholder="Ex.: 49,90">
+          </div>
+          <div>
+            <label for="grant-note">Observação (opcional)</label>
+            <input id="grant-note" type="text" placeholder="Ex.: Pix recebido">
+          </div>
+        </div>
+        <p class="row"><button id="grant-btn" class="primary" type="submit">Ativar Premium por 12 meses</button></p>
+      </form>
+      <p id="grant-msg" class="msg" role="status"></p>
+    </div>
+
+    <div class="card">
+      <h2>Clientes</h2>
+      <div class="row">
+        <input id="search" type="search" placeholder="Buscar por e-mail…" aria-label="Buscar por e-mail">
+        <button id="refresh-btn" type="button">Atualizar</button>
+      </div>
+      <p id="list-msg" class="msg" role="status"></p>
+      <table>
+        <thead>
+          <tr>
+            <th>Cliente</th><th>Plano</th><th>Vencimento</th>
+            <th>Último pagamento</th><th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="customers"></tbody>
+      </table>
+      <p id="empty" class="muted hidden">Nenhum cliente encontrado.</p>
+    </div>
+  </section>
+
+  <footer><a href="index.html">Aura Player</a> · <a href="privacidade.html">Privacidade</a></footer>
+</main>
+<script src="config.js"></script>
+<script src="admin-core.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>

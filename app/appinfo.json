@@ -1,7 +1,7 @@
 {
-  "id": "com.iptvpremium.player",
-  "version": "1.1.0",
-  "vendor": "Aura",
+  "id": "com.amaxsilva.aura.player",
+  "version": "2.0.2",
+  "vendor": "Amax",
   "type": "web",
   "main": "index.html",
   "title": "Aura Player",
@@ -11,5 +11,9 @@
   "resolution": "1920x1080",
   "disableBackHistoryAPI": true,
   "handlesRelaunch": false,
-  "requiredACG": []
+  "requiredACG": [],
+  "splashBackground": "splash.png",
+  "iconColor": "#07090e",
+  "appDescription": "Reprodutor de mídia para suas próprias fontes",
+  "splashColor": "#07090e"
 }

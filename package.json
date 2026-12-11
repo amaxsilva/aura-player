@@ -1,0 +1,15 @@
+{
+  "name": "aura-player",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/app.test.cjs tests/brand.test.cjs",
+    "benchmark:startup": "node tests/startup.benchmark.cjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "acorn": "8.19.0",
+    "sharp": "0.35.5"
+  },
+  "version": "2.0.2"
+}
