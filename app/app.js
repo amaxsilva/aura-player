@@ -763,6 +763,7 @@
     // Para controlar memória, só um tipo completo fica em memória por vez.
     all: function (type) {
       var self = this;
+      if (!this.A[type]) return Promise.resolve([]); // v6: tipo inválido (ex.: busca disparada na seção Início) não pode estourar — retorna vazio
       if (this.allMem[type]) return Promise.resolve(this.filterAdultItems(type, this.allMem[type]));
       // Garante os ids adultos conhecidos antes de filtrar (controle parental).
       if (Parental.filtering() && !this.adultIds[type]) {
@@ -2034,12 +2035,44 @@
     root.addEventListener('mousewheel', function (e) { self.wheel(e.wheelDelta < 0 ? 1 : -1); e.preventDefault(); });
   }
   VirtualGrid.prototype.layout = function () {
-    var M = this.mode === 'wide' ? {w: 300, h: 169, label: 52, gx: 26, gy: 30} : {w: 196, h: 294, label: 56, gx: 22, gy: 26};
-    this.m = M;
+    var base = this.mode === 'wide' ? {w: 300, h: 169, label: 52, gx: 26, gy: 30} : {w: 196, h: 294, label: 56, gx: 22, gy: 26};
+    // v6: medir a largura VISÍVEL da grade e dividir pelo zoom atual.
+    // clientWidth devolve a largura de layout (sem zoom) no Chrome, mas a
+    // intenção é "N colunas inteiras cabem na largura medida": usar o
+    // retângulo visual / zoom deixa o cálculo explícito e igual em
+    // qualquer WebView. Sem isso, ao dobrar/desdobrar o Fold as colunas
+    // ficavam defasadas e a última capa era cortada na borda direita.
     var W = this.root.clientWidth || 1340, H = this.root.clientHeight || 930;
-    this.cols = Math.max(1, Math.floor((W - 2 * PADX + M.gx) / (M.w + M.gx)));
+    try {
+      var zoom = 1;
+      if (typeof getComputedStyle === 'function') {
+        var cs = getComputedStyle(this.root);
+        var z = cs && (cs.zoom !== undefined && cs.zoom !== '' ? parseFloat(cs.zoom) : parseFloat(cs.getPropertyValue('zoom')));
+        if (isFinite(z) && z > 0) zoom = z;
+      }
+      var rw = this.root.getBoundingClientRect ? this.root.getBoundingClientRect().width : 0;
+      if (rw > 0 && zoom > 0) W = rw / zoom;
+    } catch (e) {}
+    this.cols = Math.max(1, Math.floor((W - 2 * PADX + base.gx) / (base.w + base.gx)));
+    // v7: largura do card FLUIDA — a grade preenche a largura exata:
+    // cardW = (largura disponível - paddings - gaps) / nº de colunas,
+    // e a altura acompanha a proporção do pôster (2:3) ou do wide (16:9).
+    // Antes o card tinha largura fixa (196/300) e sobrava faixa vazia à
+    // direita (reteste v6: 69px no Fold fechado). O nº de colunas não
+    // muda (mesma conta da v6); só o tamanho do card se ajusta.
+    var cw = (W - 2 * PADX - (this.cols - 1) * base.gx) / this.cols;
+    var M = {w: cw, h: Math.round(cw * base.h / base.w), label: base.label, gx: base.gx, gy: base.gy};
+    this.m = M;
+    // v7: geração das medidas — o tamanho do card muda com a largura, então
+    // o render precisa saber quais células do pool ainda têm as medidas
+    // antigas para repintá-las (só reposicionar não basta).
+    this._mGen = (this._mGen || 0) + 1;
     this.rowH = M.h + M.label + M.gy;
     this.visRows = Math.max(1, Math.floor((H - PADY) / this.rowH));
+    // v6: ao mudar de largura as linhas mudam; o topo antigo pode ficar
+    // além do fim — prende para a grade nunca ficar vazia após o resize.
+    var rows = Math.ceil(this.items.length / this.cols);
+    this.top = Math.max(0, Math.min(this.top || 0, Math.max(0, rows - this.visRows)));
   };
   VirtualGrid.prototype.recycleAll = function () {
     for (var k in this.pool) { if (this.pool.hasOwnProperty(k)) { var e = this.pool[k]; e.style.display = 'none'; e._gi = null; this.free.push(e); } }
@@ -2083,14 +2116,31 @@
       }
     }
     for (var j = i0; j <= i1 && n > 0; j++) {
-      if (this.pool[j]) continue;
+      // v6: reposiciona também as células já no pool — antes só as novas
+      // recebiam left/top, e ao trocar de largura (dobrar/desdobrar) a
+      // grade mantinha as posições da largura antiga: colunas cortadas
+      // na borda direita e células sobrepostas.
+      var cleft = (PADX + (j % c) * (M.w + M.gx)) + 'px';
+      var ctop = (PADY + Math.floor(j / c) * this.rowH) + 'px';
+      if (this.pool[j]) {
+        var kept = this.pool[j];
+        kept.style.left = cleft;
+        kept.style.top = ctop;
+        // v7: com o card fluido, trocar de largura muda também a largura/
+        // altura do card — repintar as células do pool com as medidas da
+        // geração atual. Sem isso, a célula mantinha a largura antiga e a
+        // última capa passava da borda ao dobrar/desdobrar o Fold.
+        if (kept._mGen !== this._mGen) { this.paint(kept, this.items[j]); kept._mGen = this._mGen; }
+        continue;
+      }
       var cell = this.free.pop() || this.createCell();
       cell.style.display = '';
       cell._gi = j;
       cell.setAttribute('data-fid', 'g' + j);
-      cell.style.left = (PADX + (j % c) * (M.w + M.gx)) + 'px';
-      cell.style.top = (PADY + Math.floor(j / c) * this.rowH) + 'px';
+      cell.style.left = cleft;
+      cell.style.top = ctop;
       this.paint(cell, this.items[j]);
+      cell._mGen = this._mGen;
       this.pool[j] = cell;
     }
     var t = 'translate3d(0,' + (-this.top * this.rowH) + 'px,0)';
@@ -2623,23 +2673,72 @@
     // Rolagem horizontal: o card em foco fica na 2ª posição; nunca sobra espaço vazio à direita.
     positionRow: function (r) {
       if (!r.el) return;
-      var cards = r.el._cards, n = cards.length, vis = Math.floor((ROWS_W - ROW_LEFT) / ROW_STEP);
-      // v5: ROWS_W = 1800 é a largura da TV; no Fold fechado só cabem ~3
-      // cards e o cálculo fixo travava a fileira (offset além do fim).
-      // Mede a largura real da fileira e o passo visual do card
-      // (passo lógico × zoom da grade × escala do palco).
+      var cards = r.el._cards, n = cards.length;
+      var zoom = 1;
       try {
-        var w = r.el.getBoundingClientRect ? r.el.getBoundingClientRect().width : 0;
-        var zoom = 1;
         if (typeof getComputedStyle === 'function') {
           var z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--card-zoom'));
           if (isFinite(z) && z > 0) zoom = z;
         }
-        var step = ROW_STEP * zoom * (Scale.s || 1);
-        var left = ROW_LEFT * zoom * (Scale.s || 1);
-        if (w > 0 && step > 0) vis = Math.max(1, Math.floor((w - left) / step));
       } catch (e) {}
+      var step = ROW_STEP * zoom * (Scale.s || 1);
+      var cardW = ROW_CARD.w * zoom * (Scale.s || 1);
+      // v7: a largura VISÍVEL não pode vir de r.el.getBoundingClientRect().
+      // .row vive dentro de #rows-track (que tem zoom) e o rect devolve a
+      // largura de layout (viewport / zoom): vis ficava inflado (6 em vez
+      // de 3 no Fold fechado), o off travava e o último card ficava cortado
+      // na borda direita (reteste v6). #rows-viewport está FORA do zoom:
+      // o rect dela é a largura visível real. Sem ela, cai para a janela
+      // e por fim para o rect da fileira (comportamento da v5/v6).
+      var w = 0, vp = null;
+      try { vp = $('rows-viewport'); } catch (e) {}
+      try { if (vp && vp.getBoundingClientRect) w = vp.getBoundingClientRect().width; } catch (e) {}
+      if (!(w > 0)) {
+        try { w = (typeof window !== 'undefined' && window.innerWidth) || 0; } catch (e) {}
+      }
+      if (!(w > 0)) {
+        try { w = r.el.getBoundingClientRect ? r.el.getBoundingClientRect().width : 0; } catch (e) {}
+      }
+      if (!(w > 0)) w = ROWS_W;
+      // Deslocamento visual do 1º card: na TV é ROW_LEFT; no Android é o
+      // --pad (bem menor). Mede o 1º card quando dá; senão, ROW_LEFT.
+      // O deslocamento atual vem do transform já aplicado (0 se é o 1º).
+      var left = ROW_LEFT * zoom * (Scale.s || 1), cur = 0;
+      try {
+        var m0 = /translate3d\(\s*(-?[\d.]+)px/.exec(r.el._track.style.transform || '');
+        if (m0) cur = Math.round(-parseFloat(m0[1]) / ROW_STEP);
+      } catch (e) {}
+      try {
+        if (vp && vp.getBoundingClientRect && cards.length) {
+          var vr = vp.getBoundingClientRect(), c0 = cards[0].getBoundingClientRect();
+          if (c0.width > 0 && vr.width > 0) left = Math.max(0, (c0.left - vr.left) + cur * step);
+        }
+      } catch (e) {}
+      // vis = nº de cards que cabem inteiros: o último precisa da largura
+      // cheia (por isso o +gap: o passo inclui o vão após o card).
+      var vis = Math.max(1, Math.floor((w - left + (step - cardW)) / step));
       var off = Math.min(Math.max(0, r.focus - 1), Math.max(0, n - vis));
+      // v7: garantia medida, não só calculada — o card em foco tem de
+      // caber inteiro na largura visível. O transform tem transição CSS,
+      // então o rect só pode ser lido ANTES de aplicá-lo (depois, a
+      // leitura cai a meio da animação). O rect atual + o delta do off
+      // dão a posição final sem tocar no DOM; o transform é escrito uma
+      // só vez, no fim, e a animação de deslize é preservada.
+      try {
+        if (vp && vp.getBoundingClientRect && cards.length && r.focus >= 0 && r.focus < n) {
+          var vpr = vp.getBoundingClientRect();
+          var fcr = cards[r.focus].getBoundingClientRect();
+          if (fcr.width > 0) {
+            for (var guard = 0; guard < n + 2; guard++) {
+              var nLeft = fcr.left - (off - cur) * step;
+              var nRight = fcr.right - (off - cur) * step;
+              if (nRight > vpr.right + 1 && off < n - 1) { off++; continue; }
+              if (nLeft < vpr.left - 1 && off > 0) { off--; continue; }
+              break;
+            }
+          }
+        }
+      } catch (e) {}
       var t = 'translate3d(' + (-off * ROW_STEP) + 'px,0,0)';
       r.el._track.style.webkitTransform = t; r.el._track.style.transform = t;
       for (var k = Math.max(0, off - 1); k < Math.min(n, off + vis + 1); k++) { if (cards[k]._want !== undefined) setCardImg(cards[k], cards[k]._want); }
@@ -4256,8 +4355,8 @@
       for (var i = 0; i < a.length; i++) {
         (function (i) {
           btns.push({label: trackLabel(a[i], i), selected: !!a[i].enabled, action: function () {
-            for (var j = 0; j < a.length; j++) a[j].enabled = (j === i);
             SubPrefs.remember(self.ctx, {audio: {lang: str(a[i].language), label: str(a[i].label)}});
+            for (var j = 0; j < a.length; j++) a[j].enabled = (j === i);
             Toast.show('Áudio: ' + trackLabel(a[i], i));
           }});
         })(i);
@@ -4269,14 +4368,14 @@
       var self = this, tr = this.subTracks(), btns = [], any = false, i;
       for (i = 0; i < tr.length; i++) if (tr[i].mode === 'showing') any = true;
       btns.push({label: 'Desativadas', selected: !any, action: function () {
-        for (var j = 0; j < tr.length; j++) tr[j].mode = 'disabled';
         SubPrefs.remember(self.ctx, {sub: 'off'});
+        for (var j = 0; j < tr.length; j++) tr[j].mode = 'disabled';
       }});
       for (i = 0; i < tr.length; i++) {
         (function (i) {
           btns.push({label: trackLabel(tr[i], i), selected: tr[i].mode === 'showing', action: function () {
-            for (var j = 0; j < tr.length; j++) tr[j].mode = (j === i) ? 'showing' : 'disabled';
             SubPrefs.remember(self.ctx, {sub: {lang: str(tr[i].language), label: str(tr[i].label)}});
+            for (var j = 0; j < tr.length; j++) tr[j].mode = (j === i) ? 'showing' : 'disabled';
           }});
         })(i);
       }

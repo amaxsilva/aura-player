@@ -5,6 +5,15 @@ const fs = require('node:fs');
 const source = fs.readFileSync(__dirname+'/../app/app.js','utf8');
 function harness() {
   const memory = new Map(), pending = [], elements = {}, intervals=new Map(), timeouts=new Map(); let timerId=0;
+  function makeEl(tag) {
+    return {tagName:(tag||'div').toUpperCase(),className:'',textContent:'',innerHTML:'',style:{},children:[],_attrs:{},_rect:null,clientWidth:0,clientHeight:0,
+      appendChild(c){this.children.push(c);return c;},
+      setAttribute(k,v){this._attrs[k]=v;},getAttribute(k){return this._attrs[k];},removeAttribute(k){delete this._attrs[k];},
+      addEventListener(){},removeEventListener(){},
+      getBoundingClientRect(){return this._rect||{width:0,height:0,left:0,top:0,right:0,bottom:0};},
+      querySelector(){return null;},querySelectorAll(){return [];},
+      classList:{add(){},remove(){},toggle(){},contains(){return false;}}};
+  }
   class XHR {
     open(method,url) {this.method=method;this.url=url;}
     setRequestHeader() {}
@@ -13,13 +22,13 @@ function harness() {
     done(data,status=200) {this.status=status;this.responseText=JSON.stringify(data);this.onload();}
   }
   const localStorage={getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k),key:i=>[...memory.keys()][i]??null,get length(){return memory.size;}};
-  const document={readyState:'loading',addEventListener(){},body:{className:'',classList:{add(){},remove(){},toggle(){},contains(){return false;}}},getElementById(id) {
+  const document={readyState:'loading',addEventListener(){},createElement(tag){return makeEl(tag);},body:{className:'',classList:{add(){},remove(){},toggle(){},contains(){return false;}}},getElementById(id) {
     return elements[id] ||= {textContent:'',classList:{add(){},remove(){},toggle(){}},style:{}};
   }};
   const context=vm.createContext({window:{localStorage,atob:(x)=>Buffer.from(x,'base64').toString('binary')},document,console,Promise,Date,Math,JSON,
     getComputedStyle:()=>({getPropertyValue:(name)=>name==='--card-zoom'?'0.467':''}),
     setTimeout:fn=>{timeouts.set(++timerId,fn);return timerId;},clearTimeout:id=>timeouts.delete(id),setInterval:fn=>{intervals.set(++timerId,fn);return timerId;},clearInterval:id=>intervals.delete(id),XMLHttpRequest:XHR});
-  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64, ViewerProfiles:ViewerProfiles, PROFILE_AVATARS:PROFILE_AVATARS, avatarSvg:avatarSvg, validAvatar:validAvatar, SubPrefs:SubPrefs, parseMovie:parseMovie, parseSeries:parseSeries, detailMeta:detailMeta, fmtDurationText:fmtDurationText, ageRatingText:ageRatingText, Scale:Scale, applyScale:applyScale};})();'),context);
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64, ViewerProfiles:ViewerProfiles, PROFILE_AVATARS:PROFILE_AVATARS, avatarSvg:avatarSvg, validAvatar:validAvatar, SubPrefs:SubPrefs, parseMovie:parseMovie, parseSeries:parseSeries, detailMeta:detailMeta, fmtDurationText:fmtDurationText, ageRatingText:ageRatingText, Scale:Scale, applyScale:applyScale, VirtualGrid:VirtualGrid};})();'),context);
   const api=context.window.testing;
   // Testes do motor de sync usam config falsa; o app publicado roda Local (config vazia).
   api.CONFIG.SUPABASE_URL='https://project.example'; api.CONFIG.SUPABASE_ANON_KEY='public-test-key';
@@ -586,4 +595,110 @@ test('Android v5: positionRow usa a largura real medida, não ROWS_W=1800',()=>{
   // (1800) seriam 7 visíveis e off=3 (-660px), e o card em foco ficava
   // fora da tela no Fold fechado.
   assert.equal(track.style.transform,'translate3d(-880px,0,0)');
+});
+
+/* ---- Android v6: grade sem corte (última capa cortada no Fold) ---- */
+function v6Grid(h, w, hh) {
+  const root = h.document.createElement('div');
+  root.clientWidth = w; root.clientHeight = hh || 800;
+  root._rect = {width: w, height: hh || 800, left: 0, top: 0, right: w, bottom: hh || 800};
+  const g = new h.VirtualGrid(root, {onFocus() {}, onSelect() {}});
+  return {root, g};
+}
+function v6Items(n) {
+  return Array.from({length: n}, (_, i) => ({type: 'movie', id: 'm' + i, name: 'Filme ' + (i + 1)}));
+}
+test('Android v6: VirtualGrid calcula colunas inteiras na largura medida, sem corte', () => {
+  const h = harness();
+  // Varredura de larguras (Fold fechado 344, celular 412, Fold aberto 768, tablet 920/1100):
+  // a borda direita da última coluna nunca passa da largura medida.
+  for (const W of [344, 412, 768, 920, 1100]) {
+    const {g} = v6Grid(h, W);
+    g.setItems(v6Items(12), 'poster');
+    // poster: w=196, gx=22, PADX=18 -> cols=floor((W-36+22)/218)
+    const expect = Math.max(1, Math.floor((W - 14) / 218));
+    assert.equal(g.cols, expect, `cols em ${W}px`);
+    // v7: card fluido — a última coluna termina exatamente no padding
+    // direito (nunca além da largura, nunca com faixa vazia).
+    const lastRight = 18 + (g.cols - 1) * (g.m.w + 22) + g.m.w;
+    assert.ok(Math.abs(lastRight - (W - 18)) < 0.01, `última coluna em ${W}px: right=${lastRight} (esperado ${W - 18})`);
+    assert.ok(lastRight <= W, `última coluna em ${W}px: right=${lastRight}`);
+    assert.equal(g.m.h, Math.round(g.m.w * 294 / 196), `altura 2:3 em ${W}px`);
+  }
+});
+test('Android v6: VirtualGrid reposiciona as células do pool ao trocar de largura', () => {
+  const h = harness();
+  const {root, g} = v6Grid(h, 920);
+  g.setItems(v6Items(12), 'poster');
+  assert.equal(g.cols, 4);
+  // v7: card fluido em 920px: w=(920-36-3*22)/4=204.5 -> coluna 1 em 18+226.5px
+  assert.equal(g.pool[1].style.left, '244.5px'); // coluna 1 na largura aberta
+  // Dobrar o Fold: largura medida cai para 344px e a grade é relida.
+  root.clientWidth = 344; root._rect = {width: 344, height: 800, left: 0, top: 0, right: 344, bottom: 800};
+  g.layout(); g.render();
+  assert.equal(g.cols, 1);
+  assert.equal(g.pool[1].style.left, '18px'); // agora coluna 0, não a posição antiga
+  // v7: 1 coluna fluida em 344px: w=344-36=308, h=462, fileira 1 em 18+544px
+  assert.equal(g.pool[1].style.top, '562px'); // fileira 1: PADY + 1*rowH (462+56+26)
+  // v7: a célula do pool foi REPINTADA com a largura fluida nova (308px),
+  // não manteve a largura antiga de 204.5px da largura aberta.
+  assert.equal(g.pool[1].style.width, '308px');
+  assert.ok(18 + g.m.w <= 344, 'capa cabe inteira em 344px');
+});
+test('Android v6: VirtualGrid prende o topo após o resize (grade nunca vazia)', () => {
+  const h = harness();
+  const {root, g} = v6Grid(h, 920);
+  g.setItems(v6Items(12), 'poster'); // 4 cols -> 3 fileiras, visRows=2 -> topo máx 1
+  g.top = 5;
+  g.layout();
+  assert.equal(g.top, 1);
+  g.render();
+  assert.ok(Object.keys(g.pool).length > 0, 'há células visíveis após o resize');
+});
+
+/* ---- Android v7: fileira com último card visível + grade fluida ---- */
+test('Android v7: positionRow ignora o rect inflado da fileira (zoom) e mostra o último card', () => {
+  const h = harness();
+  h.win.innerWidth = 344; h.win.innerHeight = 882;
+  h.document.body.className = 'and-portrait and-phone';
+  h.applyScale(); // Scale.s=1 no Android
+  const track = {style: {}};
+  const cards = Array.from({length: 13}, () => ({style: {}}));
+  // O rect da .row dentro de #rows-track (zoom 0.467) devolve a largura de
+  // layout 344/0.467 ≈ 737 — a v6 usava esse valor, vis virava 6, o off
+  // travava e o último card ficava cortado. A v7 mede a janela/viewport.
+  const row = {el: {getBoundingClientRect: () => ({width: 737}), _cards: cards, _track: track}, focus: 12};
+  h.Home.positionRow(row);
+  // vis=3 (344px, passo 102.7), off=min(11, 13-3)=10 -> -2200px: o último
+  // card cai na 3ª posição, inteiro na tela. A v6 dava -1540px (off=7).
+  assert.equal(track.style.transform, 'translate3d(-2200px,0,0)');
+  row.focus = 5;
+  h.Home.positionRow(row);
+  assert.equal(track.style.transform, 'translate3d(-880px,0,0)');
+});
+test('Android v7: VirtualGrid fluida — card maior, sem faixa vazia, 16:9 no wide', () => {
+  const h = harness();
+  // Fold fechado (largura interna 834 = 312 visual / 0.374): 3 cols.
+  const a = v6Grid(h, 834);
+  a.g.setItems(v6Items(12), 'poster');
+  assert.equal(a.g.cols, 3);
+  assert.ok(Math.abs(a.g.m.w - (834 - 36 - 2 * 22) / 3) < 0.01, `card fluido em 834px: w=${a.g.m.w}`);
+  assert.ok(a.g.m.w > 196, 'card fluido maior que o fixo de 196px');
+  assert.equal(a.g.m.h, Math.round(a.g.m.w * 294 / 196));
+  // Fold aberto (largura interna 1108): 5 cols, preenchimento exato.
+  const b = v6Grid(h, 1108);
+  b.g.setItems(v6Items(12), 'poster');
+  assert.equal(b.g.cols, 5);
+  assert.ok(Math.abs(18 + 4 * (b.g.m.w + 22) + b.g.m.w - (1108 - 18)) < 0.01);
+  // TV (sem zoom, 1370px): 6 cols como antes, só que com preenchimento exato.
+  const c = v6Grid(h, 1370);
+  c.g.setItems(v6Items(12), 'poster');
+  assert.equal(c.g.cols, 6);
+  assert.ok(Math.abs(c.g.m.w - (1370 - 36 - 5 * 22) / 6) < 0.01);
+  // Wide (canais ao vivo): 2 cols em 834px, altura 16:9.
+  const d = v6Grid(h, 834);
+  d.g.setItems(v6Items(12), 'wide');
+  assert.equal(d.g.cols, 2);
+  assert.ok(Math.abs(d.g.m.w - (834 - 36 - 26) / 2) < 0.01);
+  assert.equal(d.g.m.h, Math.round(d.g.m.w * 169 / 300));
 });

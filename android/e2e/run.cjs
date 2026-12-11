@@ -1080,6 +1080,324 @@ function v5Flows(ctx) {
   ];
 }
 
+/* ---------------- fluxos v6 (correções 2026-12-11: grade, player, menu) ---------------- */
+function v6Flows(ctx) {
+  const { browser, origin, external } = ctx;
+  const gridNoCut = async (page, ctxMsg) => {
+    const res = await page.evaluate(() => {
+      const g = document.getElementById('grid');
+      const gr = g.getBoundingClientRect();
+      const cells = [...document.querySelectorAll('#grid .cell')]
+        .filter((c) => c.style.display !== 'none')
+        .map((c) => c.getBoundingClientRect());
+      return {
+        vw: window.innerWidth, gridRight: Math.round(gr.right),
+        cells: cells.length,
+        maxRight: cells.length ? Math.round(Math.max(...cells.map((r) => r.right))) : 0,
+      };
+    });
+    assert(res.cells > 0, `${ctxMsg}: nenhuma célula visível na grade`);
+    assert(res.maxRight <= res.gridRight + 1,
+      `${ctxMsg}: última capa cortada — right máx ${res.maxRight}px > grade ${res.gridRight}px (viewport ${res.vw}px)`);
+    assert(res.maxRight <= res.vw + 1,
+      `${ctxMsg}: capa além da viewport — right máx ${res.maxRight}px > ${res.vw}px`);
+    return res;
+  };
+  const menuLabelRects = (page) => page.evaluate(() =>
+    [...document.querySelectorAll('#sidebar .nav-item .lbl')].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { t: el.textContent.trim(), x: Math.round(r.x * 10) / 10, y: Math.round(r.y * 10) / 10,
+        w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
+    }).filter((i) => i.w > 0 && i.h > 0));
+  const dragCDP = async (page, x0, y0, x1, y1, steps) => {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0, id: 1 }] });
+    for (let i = 1; i <= steps; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove',
+        touchPoints: [{ x: x0 + (x1 - x0) * i / steps, y: y0 + (y1 - y0) * i / steps, id: 1 }] });
+      await sleep(16);
+    }
+    return cdp;
+  };
+  return [
+    ['v6-grade-sem-corte-dobrar-desdobrar', async () => {
+      const { context, page } = await seededPage(browser, origin,
+        { width: 344, height: 882 }, { external, mobile: true });
+      try {
+        await tapLabel(page, 'Filmes', { prefer: 'menu' });
+        await waitFor(page, async () => (await gridNames(page)).length > 0, 'grade de Filmes 344px');
+        await gridNoCut(page, 'Fold fechado 344px');
+        // Desdobrar: largura maior, grade relida sem corte.
+        await page.setViewportSize({ width: 768, height: 1024 });
+        await sleep(800);
+        await gridNoCut(page, 'Fold aberto 768px');
+        // Dobrar de novo: volta a 344px sem corte.
+        await page.setViewportSize({ width: 344, height: 882 });
+        await sleep(800);
+        await gridNoCut(page, 'Fold fechado de novo 344px');
+        await checkMenuGeometry(page, NARROW_MENU, 'menu após dobrar/desdobrar');
+        await shot(page, '15-v6-grade-dobrar-desdobrar');
+      } finally { await context.close(); }
+    }],
+
+    ['v6-player-faixas-sem-loop-e-rebuffer', async () => {
+      const { page } = ctx;
+      await ensureHome(page);
+      await tapLabel(page, 'Filmes', { prefer: 'menu' });
+      await waitFor(page, async () => (await gridNames(page)).includes('Filme Alfa Mock') || null,
+        'Filme Alfa Mock na grade', 9000);
+      await tapCard(page, 'Filme Alfa Mock');
+      await waitState(page, (x) => x.screen === 'screen-detail', 'detalhe do filme v6');
+      await page.evaluate(() => window.__E2E_NATIVE__ && window.__E2E_NATIVE__.clear());
+      await tapSelector(page, '[data-fid="d-play"]', 'botão Assistir v6');
+      await assertPlaying(page, `/movie/${CREDS.username}/${CREDS.password}/1001.mp4`, 'filme v6');
+      // O evento 'tracks' do READY não pode disparar chamadas à ponte:
+      // o proxy idempotente só chama select* quando a seleção MUDA.
+      await sleep(2000);
+      const flood = await page.evaluate(() => ({
+        selSub: window.__E2E_NATIVE__.callsOf('playerSelectSubtitle').length,
+        selAudio: window.__E2E_NATIVE__.callsOf('playerSelectAudio').length,
+        tracksEv: window.__E2E_NATIVE__.events.filter((e) => e.type === 'tracks').length,
+      }));
+      assert(flood.tracksEv >= 1, `READY deveria emitir ao menos 1 evento 'tracks'; eventos=${JSON.stringify(flood)}`);
+      assert(flood.selSub === 0 && flood.selAudio === 0,
+        `nenhuma chamada select* deveria sair do 'tracks' inicial (loop v5); ${JSON.stringify(flood)}`);
+      // Travamento no meio do stream: buffering -> playing, posição avança.
+      await page.evaluate(() => window.__E2E_NATIVE__.rebuffer(1200));
+      await waitState(page, (x) => x.playerState === 'buffering' || x.playerState === 'playing',
+        'rebuffer: estado buffering/playing', 6000);
+      const p0 = (await state(page)).native.position;
+      await waitFor(page, async () => {
+        const s = await state(page);
+        return s.playerState === 'playing' && s.native && s.native.position > p0 + 0.5 ? true : null;
+      }, 'recuperar do rebuffer com posição avançando', 9000);
+      // Troca de legenda: exatamente 1 chamada à ponte, sem inundação.
+      // Escolhe o idioma que NÃO está selecionado (o estado persiste
+      // entre fluxos na mesma página: outro fluxo pode já ter deixado
+      // o inglês ativo, e aí o setter idempotente não chama a ponte).
+      const subTarget = await page.evaluate(() => {
+        const p = window.__AuraApp.Player;
+        const tr = p.subTracks();
+        const idx = tr[1] && tr[1].mode !== 'showing' ? 1 : 0;
+        const lang = (tr[idx].language || '').toLowerCase();
+        return { idx, label: lang.startsWith('eng') || lang === 'en' ? 'Inglês' : 'Português' };
+      });
+      await ensureOsd(page);
+      await tapSelector(page, '#p-subs', 'botão Legendas v6');
+      await waitState(page, (x) => x.modalOpen, 'menu de legendas v6 abrir');
+      await tapLabel(page, subTarget.label, { prefer: 'modal' });
+      await sleep(900);
+      const subCalls = await nativeCalls(page, 'playerSelectSubtitle');
+      assert(subCalls.length === 1 && subCalls[0].args[0] === subTarget.idx,
+        `trocar a legenda deveria chamar playerSelectSubtitle(${subTarget.idx}) exatamente 1×; chamadas=${JSON.stringify(subCalls.map((c) => c.args))}`);
+      const subMode = await page.evaluate(() => {
+        const p = window.__AuraApp.Player;
+        return p.subTracks().map((t) => t.mode);
+      });
+      assert(subMode[subTarget.idx] === 'showing' && subMode.every((m, i) => i === subTarget.idx || m === 'disabled'),
+        `legenda escolhida deveria ficar 'showing' e as demais 'disabled'; modos=${JSON.stringify(subMode)}`);
+      // Troca de áudio: exatamente 1 chamada à ponte (mesmo cuidado).
+      const auTarget = await page.evaluate(() => {
+        const p = window.__AuraApp.Player;
+        const a = [...p.v.audioTracks];
+        const idx = a[1] && !a[1].enabled ? 1 : 0;
+        const lang = (a[idx].language || '').toLowerCase();
+        return { idx, label: lang.startsWith('eng') || lang === 'en' ? 'Inglês' : 'Português' };
+      });
+      await ensureOsd(page);
+      await tapSelector(page, '#p-audio', 'botão Áudio v6');
+      await waitState(page, (x) => x.modalOpen, 'menu de áudio v6 abrir');
+      await tapLabel(page, auTarget.label, { prefer: 'modal' });
+      await sleep(900);
+      const auCalls = await nativeCalls(page, 'playerSelectAudio');
+      assert(auCalls.length === 1 && auCalls[0].args[0] === auTarget.idx,
+        `trocar o áudio deveria chamar playerSelectAudio(${auTarget.idx}) exatamente 1×; chamadas=${JSON.stringify(auCalls.map((c) => c.args))}`);
+      await back(page);
+      await waitState(page, (x) => x.screen === 'screen-detail', 'Voltar do player v6 ao detalhe');
+      await ensureHome(page);
+    }],
+
+    ['v6-menu-estavel-arraste-real', async () => {
+      const { context, page } = await seededPage(browser, origin,
+        { width: 344, height: 882 }, { external, mobile: true });
+      try {
+        await tapLabel(page, 'Filmes', { prefer: 'menu' });
+        await waitFor(page, async () => (await gridNames(page)).length > 0, 'grade de Filmes p/ arraste');
+        const before = await menuLabelRects(page);
+        assert(before.length === 5, `menu deveria ter 5 rótulos; encontrados=${JSON.stringify(before)}`);
+        // Arraste vertical real (toque CDP) com a grade rolando.
+        const cdpV = await dragCDP(page, 172, 650, 172, 250, 10);
+        const midV = await menuLabelRects(page);
+        await cdpV.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await sleep(500);
+        const afterV = await menuLabelRects(page);
+        assert(JSON.stringify(midV) === JSON.stringify(before),
+          `rótulos do menu não deveriam mudar DURANTE o arraste vertical; antes=${JSON.stringify(before)} durante=${JSON.stringify(midV)}`);
+        assert(JSON.stringify(afterV) === JSON.stringify(before),
+          `rótulos do menu não deveriam mudar APÓS o arraste vertical; depois=${JSON.stringify(afterV)}`);
+        // Arraste lateral real na grade.
+        const cdpH = await dragCDP(page, 300, 400, 60, 400, 10);
+        const midH = await menuLabelRects(page);
+        await cdpH.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await sleep(500);
+        const afterH = await menuLabelRects(page);
+        assert(JSON.stringify(midH) === JSON.stringify(before),
+          `rótulos do menu não deveriam mudar DURANTE o arraste lateral; durante=${JSON.stringify(midH)}`);
+        assert(JSON.stringify(afterH) === JSON.stringify(before),
+          `rótulos do menu não deveriam mudar APÓS o arraste lateral; depois=${JSON.stringify(afterH)}`);
+        const scrolled = await page.evaluate(() => {
+          const a = window.__AuraApp;
+          return { top: a.Home.grid.top, focus: a.Home.grid.focus };
+        });
+        assert(scrolled.top > 0 || scrolled.focus > 0,
+          `a grade deveria ter rolado com o arraste; ${JSON.stringify(scrolled)}`);
+        await checkMenuGeometry(page, NARROW_MENU, 'menu após arrastes reais');
+        await shot(page, '15-v6-menu-arraste-real');
+      } finally { await context.close(); }
+    }],
+
+    ['v6-player-gira-orientacao', async () => {
+      const { page } = ctx;
+      await ensureHome(page);
+      await tapLabel(page, 'Filmes', { prefer: 'menu' });
+      await waitFor(page, async () => (await gridNames(page)).includes('Filme Alfa Mock') || null,
+        'Filme Alfa Mock na grade p/ girar', 9000);
+      await tapCard(page, 'Filme Alfa Mock');
+      await waitState(page, (x) => x.screen === 'screen-detail', 'detalhe p/ girar');
+      await tapSelector(page, '[data-fid="d-play"]', 'Assistir p/ girar');
+      await assertPlaying(page, `/movie/${CREDS.username}/${CREDS.password}/1001.mp4`, 'filme p/ girar');
+      // Girar para paisagem no meio da reprodução.
+      await page.setViewportSize({ width: 915, height: 412 });
+      await sleep(800);
+      let s = await state(page);
+      assert(s.screen === 'screen-player' && s.playerState === 'playing',
+        `girar p/ paisagem não deveria parar o filme; tela=${s.screen} state=${s.playerState}`);
+      const pLand = s.native.position;
+      await sleep(1200);
+      s = await state(page);
+      assert(s.native.position > pLand + 0.5,
+        `posição deveria avançar em paisagem; ${pLand} -> ${s.native.position}`);
+      await ensureOsd(page);
+      await tapSelector(page, '#p-play', 'pausar em paisagem');
+      await waitFor(page, async () => (await state(page)).native.paused || null,
+        'pausar em paisagem');
+      await ensureOsd(page);
+      await tapSelector(page, '#p-play', 'retomar em paisagem');
+      await waitFor(page, async () => {
+        const st = await state(page);
+        return st.playerState === 'playing' && !st.native.paused ? true : null;
+      }, 'retomar em paisagem');
+      // Voltar a retrato e sair com Voltar.
+      await page.setViewportSize({ width: 412, height: 915 });
+      await sleep(800);
+      s = await state(page);
+      assert(s.screen === 'screen-player' && s.playerState === 'playing',
+        `voltar p/ retrato não deveria parar o filme; tela=${s.screen} state=${s.playerState}`);
+      await back(page);
+      await waitState(page, (x) => x.screen === 'screen-detail', 'Voltar do player após girar');
+      await ensureHome(page);
+      await checkMenuGeometry(page, NARROW_MENU, 'menu após girar e voltar');
+    }],
+  ];
+}
+
+/* ---------------- fluxos v7 (correções 2026-12-11: fileira + grade fluida) ---------------- */
+function v7Flows(ctx) {
+  const { browser, origin, external } = ctx;
+  // Último card da fileira tem de ficar inteiro na tela (regressão v6: o
+  // rect da fileira dentro do zoom devolvia viewport/zoom, vis inflado e
+  // o off travava — o card em foco ficava cortado na borda direita).
+  const lastCardVisible = async (page, ctxMsg) => {
+    const res = await page.evaluate(() => {
+      const a = window.__AuraApp;
+      const row = a.Home.rows[a.Home.rowIdx];
+      const cards = row.el._cards;
+      const target = cards.length - 1;
+      a.Home.onRowFocus(row, target);
+      a.Focus.set(cards[target], { noScroll: true });
+      return { n: cards.length, target, transform: row.el._track.style.transform };
+    });
+    assert(res.n >= 2, `${ctxMsg}: fileira deveria ter ao menos 2 cards; n=${res.n}`);
+    await sleep(400); // transição do transform (.row-cards, 0.2s)
+    const geo = await page.evaluate((target) => {
+      const a = window.__AuraApp;
+      const row = a.Home.rows[a.Home.rowIdx];
+      const r = row.el._cards[target].getBoundingClientRect();
+      return { left: Math.round(r.left), right: Math.round(r.right), vw: window.innerWidth };
+    }, res.target);
+    assert(geo.left >= -1 && geo.right <= geo.vw + 1,
+      `${ctxMsg}: último card cortado — left ${geo.left}px right ${geo.right}px viewport ${geo.vw}px`);
+    assert(res.transform !== 'translate3d(0px, 0px, 0px)' && res.transform !== 'translate3d(0,0,0)',
+      `${ctxMsg}: fileira deveria ter rolado p/ o último card; transform=${res.transform}`);
+    return geo;
+  };
+  // Grade preenche a largura exata: sem faixa vazia à direita além do padding.
+  const gridFillsWidth = async (page, ctxMsg, expectCols) => {
+    const res = await page.evaluate(() => {
+      const a = window.__AuraApp;
+      const g = a.Home.grid;
+      const gr = document.getElementById('grid').getBoundingClientRect();
+      const cells = [...document.querySelectorAll('#grid .cell')]
+        .filter((c) => c.style.display !== 'none')
+        .map((c) => c.getBoundingClientRect());
+      const firstTop = Math.min(...cells.map((r) => Math.round(r.top)));
+      const firstRow = cells.filter((r) => Math.round(r.top) === firstTop);
+      const widths = [...new Set(firstRow.map((r) => Math.round(r.width)))];
+      const rows = new Set(cells.filter((c) => c.bottom <= gr.bottom + 1 && c.top >= gr.top - 1)
+        .map((c) => Math.round(c.top)));
+      return {
+        cols: g.cols, cells: cells.length, gridRight: Math.round(gr.right),
+        maxRight: cells.length ? Math.round(Math.max(...cells.map((r) => r.right))) : 0,
+        blankRight: cells.length ? Math.round(gr.right - Math.max(...firstRow.map((r) => r.right))) : 0,
+        widths, visibleRows: rows.size,
+      };
+    });
+    assert(res.cells > 0, `${ctxMsg}: nenhuma célula visível na grade`);
+    if (expectCols) assert(res.cols === expectCols, `${ctxMsg}: cols=${res.cols} (esperado ${expectCols})`);
+    assert(res.blankRight <= 12,
+      `${ctxMsg}: faixa vazia à direita de ${res.blankRight}px (grade termina em ${res.gridRight}px, última capa em ${res.maxRight}px)`);
+    assert(res.widths.length === 1,
+      `${ctxMsg}: capas da 1ª fileira com larguras diferentes: ${res.widths.join(', ')}`);
+    assert(res.visibleRows >= 2,
+      `${ctxMsg}: grade deveria mostrar ao menos 2 fileiras inteiras; visíveis=${res.visibleRows}`);
+    return res;
+  };
+  return [
+    ['v7-fileira-ultimo-card-visivel', async () => {
+      for (const [w, h, label] of [[344, 882, 'Fold fechado 344px'], [412, 915, 'Fold fechado 412px']]) {
+        const { context, page } = await seededPage(browser, origin,
+          { width: w, height: h }, { external, mobile: true });
+        try {
+          await waitFor(page, () => page.evaluate(() => {
+            const a = window.__AuraApp;
+            return a && a.Home && a.Home.rows && a.Home.rows.length > 0 &&
+              a.Home.rows[0].state === 'ready' && a.Home.rows[0].el ? true : null;
+          }), 'primeira fileira pronta', 9000);
+          await lastCardVisible(page, label);
+          await shot(page, '16-v7-fileira-ultimo-' + w);
+        } finally { await context.close(); }
+      }
+    }],
+
+    ['v7-grade-preenche-largura', async () => {
+      for (const [w, h, label, cols] of [
+        [344, 882, 'Fold fechado 344px', 3],
+        [412, 915, 'Fold fechado 412px', 3],
+        [768, 1024, 'Fold aberto 768px', 5],
+      ]) {
+        const { context, page } = await seededPage(browser, origin,
+          { width: w, height: h }, { external, mobile: true });
+        try {
+          await tapLabel(page, 'Filmes', { prefer: 'menu' });
+          await waitFor(page, async () => (await gridNames(page)).length > 0, 'grade de Filmes ' + label);
+          await gridFillsWidth(page, label, cols);
+          await shot(page, '16-v7-grade-' + w);
+        } finally { await context.close(); }
+      }
+    }],
+  ];
+}
+
 /* ---------------- runner ---------------- */
 async function main() {
   fs.mkdirSync(SHOTS, { recursive: true });
@@ -1115,7 +1433,7 @@ async function main() {
     await waitFor(page, () => page.evaluate(() =>
       document.getElementById('boot').classList.contains('hidden')), 'boot inicial');
     const ctx = { page, browser, origin: mock.origin, external };
-    const flows = [...mainFlows(ctx), ...playerFlows(ctx), ...wideFlows(ctx), ...v5Flows(ctx)]
+    const flows = [...mainFlows(ctx), ...playerFlows(ctx), ...wideFlows(ctx), ...v5Flows(ctx), ...v6Flows(ctx), ...v7Flows(ctx)]
       .filter(([name]) => !process.env.E2E_ONLY || name.includes(process.env.E2E_ONLY));
     for (const [name, fn] of flows) {
       currentNotes = [];
