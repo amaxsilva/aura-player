@@ -19,7 +19,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '2.0.2';
+  var APP_VERSION = '2.0.3';
 
   // =========================================================================
   // CONFIGURAÇÃO — preencha antes de empacotar
@@ -1157,22 +1157,51 @@
     for (var i = 0; i < PROFILE_AVATARS.length; i++) if (PROFILE_AVATARS[i].id === id) return id;
     return '';
   }
-  function avatarSvg(id) {
+  // Tamanho do ícone dentro do tile/quadrado. O CSS também define, mas o
+  // SVG carrega o tamanho explícito (atributos + estilo inline) para não
+  // depender só da folha de estilos. Causa raiz na v10 (TV do Amax): a
+  // regra genérica `.nav-item svg { position:absolute; left:21px; top:20px }`
+  // sequestrava o SVG do avatar no menu lateral e o jogava para fora do
+  // quadrado de 44 px — o overflow cortava tudo e sobrava só uma lasca do
+  // ícone na borda (o teste v10 só media o tamanho 38x38, não a posição).
+  // Por isso o posicionamento também vai explícito no estilo inline.
+  var AVATAR_SIZES = {'nav-avatar': 38, 'profile-avatar-opt': 62, 'profile-avatar': 176};
+  function avatarSizeFor(node) {
+    if (!node || !node.className) return 0;
+    var cls = ' ' + node.className + ' ';
+    if (cls.indexOf(' nav-avatar ') >= 0) return AVATAR_SIZES['nav-avatar'];
+    if (cls.indexOf(' profile-avatar-opt ') >= 0) return AVATAR_SIZES['profile-avatar-opt'];
+    if (cls.indexOf(' profile-avatar ') >= 0) return AVATAR_SIZES['profile-avatar'];
+    var w = node.clientWidth || 0;
+    return w > 0 ? Math.max(16, w - 6) : 0;
+  }
+  function avatarSvg(id, size) {
     id = validAvatar(id);
     if (!id) return '';
     for (var i = 0; i < PROFILE_AVATARS.length; i++) {
       if (PROFILE_AVATARS[i].id === id) {
-        return '<svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">' + PROFILE_AVATARS[i].svg + '</svg>';
+        var attrs = size ? ' width="' + size + '" height="' + size + '"' : '';
+        return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"' + attrs + ' aria-hidden="true" focusable="false">' + PROFILE_AVATARS[i].svg + '</svg>';
       }
     }
     return '';
   }
+  // Insere o SVG do avatar e fixa tamanho e posição também no estilo
+  // inline: mesmo com a folha de estilos defasada, ou com a regra genérica
+  // `.nav-item svg` tentando posicionar o ícone, ele mede o tamanho certo
+  // e fica dentro do quadrado.
+  function paintAvatarSvg(node, svg, size) {
+    node.innerHTML = svg;
+    var s = node.querySelector && node.querySelector('svg');
+    if (s && size) { s.style.width = size + 'px'; s.style.height = size + 'px'; s.style.display = 'block'; s.style.position = 'static'; }
+  }
   // Pinta um avatar (tile grande ou menu): ícone colorido ou inicial.
   function paintAvatar(node, p) {
     if (!node) return;
-    var svg = p ? avatarSvg(p.avatar) : '';
+    var size = avatarSizeFor(node);
+    var svg = p ? avatarSvg(p.avatar, size) : '';
     node.style.background = p ? p.color : '';
-    if (svg) { node.innerHTML = svg; node.classList.add('has-icon'); }
+    if (svg) { paintAvatarSvg(node, svg, size); node.classList.add('has-icon'); }
     else { node.textContent = initials(p ? p.name : ''); node.classList.remove('has-icon'); }
   }
   var ViewerProfiles = {
@@ -4563,7 +4592,7 @@
       avatars.appendChild(none);
       PROFILE_AVATARS.forEach(function (a) {
         var opt = el('div', 'profile-avatar-opt has-icon focusable' + (self.editAvatar === a.id ? ' selected' : ''));
-        opt.innerHTML = avatarSvg(a.id);
+        paintAvatarSvg(opt, avatarSvg(a.id, 62), 62);
         opt.style.background = self.editColor;
         opt.setAttribute('data-fid', 'profile-avatar-' + a.id);
         opt.setAttribute('role', 'button');

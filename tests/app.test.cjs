@@ -18,7 +18,7 @@ function harness() {
   }};
   const context=vm.createContext({window:{localStorage,atob:(x)=>Buffer.from(x,'base64').toString('binary')},document,console,Promise,Date,Math,JSON,
     setTimeout:fn=>{timeouts.set(++timerId,fn);return timerId;},clearTimeout:id=>timeouts.delete(id),setInterval:fn=>{intervals.set(++timerId,fn);return timerId;},clearInterval:id=>intervals.delete(id),XMLHttpRequest:XHR});
-  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64, ViewerProfiles:ViewerProfiles, PROFILE_AVATARS:PROFILE_AVATARS, avatarSvg:avatarSvg, validAvatar:validAvatar, SubPrefs:SubPrefs, parseMovie:parseMovie, parseSeries:parseSeries, detailMeta:detailMeta, fmtDurationText:fmtDurationText, ageRatingText:ageRatingText};})();'),context);
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64, ViewerProfiles:ViewerProfiles, PROFILE_AVATARS:PROFILE_AVATARS, avatarSvg:avatarSvg, validAvatar:validAvatar, paintAvatar:paintAvatar, SubPrefs:SubPrefs, parseMovie:parseMovie, parseSeries:parseSeries, detailMeta:detailMeta, fmtDurationText:fmtDurationText, ageRatingText:ageRatingText};})();'),context);
   const api=context.window.testing;
   // Testes do motor de sync usam config falsa; o app publicado roda Local (config vazia).
   api.CONFIG.SUPABASE_URL='https://project.example'; api.CONFIG.SUPABASE_ANON_KEY='public-test-key';
@@ -290,7 +290,7 @@ test('aviso agendado da conta antiga não aparece depois de trocar a conta',()=>
 
 test('base grade: Local padrão sem sessão, Premium configurado e demonstração isolada',()=>{
   const info=JSON.parse(fs.readFileSync(__dirname+'/../app/appinfo.json','utf8'));
-  assert.equal(info.id,'com.amaxsilva.aura.player'); assert.equal(info.version,'2.0.2');
+  assert.equal(info.id,'com.amaxsilva.aura.player'); assert.equal(info.version,'2.0.3');
   assert.match(source,/mispwjrqhqpplokokalr\.supabase\.co/); assert.match(source,/Ver demonstração|login-demo/);
   assert.doesNotMatch(source,/var Profiles|login-profiles/);
   const h=harness();
@@ -568,6 +568,52 @@ test('avatar de perfil: ícones originais, persistência local e inicial como pa
   assert.equal(h.ViewerProfiles.byId('principal').avatar,''); // existente intacto
   assert.match(source,/profile-avatar-/); // seletor no editar perfil
   assert.match(source,/paintAvatar\(av, p\)/); // menu lateral e tiles
+});
+test('v11 avatar: tamanho explícito no SVG, sem depender só do CSS (menu lateral)',()=>{
+  const h=harness();
+  // Atributos no SVG: o tamanho viaja no próprio markup.
+  for(const a of h.PROFILE_AVATARS) {
+    assert.match(h.avatarSvg(a.id,38),/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+    assert.match(h.avatarSvg(a.id,38),/ width="38" height="38"/);
+    assert.match(h.avatarSvg(a.id,176),/ width="176" height="176"/);
+  }
+  assert.match(h.avatarSvg('foguete',38),/ width="38" height="38"/);
+  // paintAvatar no quadrado do menu lateral (44 px): ícone de 38 px com
+  // tamanho também no estilo inline — igual ao tile (220 px -> 176 px).
+  const fakeNode=(cls)=>{const n={className:cls,style:{},textContent:'',innerHTML:'',classList:{add(){},remove(){}}};
+    n.querySelector=()=>({style:n.style});return n;};
+  const nav=fakeNode('nav-avatar');
+  h.paintAvatar(nav,{name:'Amax',color:'#9be15d',avatar:'foguete'});
+  assert.match(nav.innerHTML,/ width="38" height="38"/);
+  assert.equal(nav.style.width,'38px'); assert.equal(nav.style.height,'38px'); assert.equal(nav.style.display,'block');
+  assert.equal(nav.style.position,'static'); // não herda o absolute de `.nav-item svg`
+  assert.equal(nav.style.background,'#9be15d');
+  const tile=fakeNode('profile-avatar');
+  h.paintAvatar(tile,{name:'Amax',color:'#9be15d',avatar:'foguete'});
+  assert.match(tile.innerHTML,/ width="176" height="176"/);
+  assert.equal(tile.style.width,'176px');
+  // Sem avatar continua a inicial (fallback visível, nunca quadrado vazio).
+  const none=fakeNode('nav-avatar');
+  h.paintAvatar(none,{name:'Amax',color:'#9be15d',avatar:''});
+  assert.equal(none.textContent,'A'); assert.equal(none.innerHTML,'');
+});
+test('v11 fileiras: título abaixo do anel de seleção, sem invadir a próxima fileira',()=>{
+  const css=fs.readFileSync(__dirname+'/../app/styles.css','utf8');
+  const nameMargin=Number(/\.cell-name \{[^}]*margin-top: (\d+)px/.exec(css)[1]);
+  const nameH=Number(/\.cell-name \{[^}]*height: (\d+)px/.exec(css)[1]);
+  const scale=Number(/\.cell\.focused \.cell-art \{[^}]*scale\(([\d.]+)\)/.exec(css)[1]);
+  const cardH=Number(/ROW_CARD = \{w: \d+, h: (\d+)\}/.exec(source)[1]);
+  const rowH=Number(/var ROW_H = (\d+)/.exec(source)[1]);
+  // Coordenadas do trilho: fileiras a 58 px + célula a 10 px dentro delas.
+  const ringBottom=58+10+cardH+(cardH*(scale-1)/2)+10; // arte escalada + sombra de 10 px
+  const titleTop=58+10+cardH+nameMargin;
+  assert.ok(titleTop>ringBottom,'título ('+titleTop+' px) começa abaixo do anel ('+ringBottom.toFixed(1)+' px)');
+  const textBottom=titleTop+28; // linha de 22 px dentro da área do nome
+  const nextHeadTextTop=rowH+(50-31)/2; // texto do cabeçalho da próxima fileira (linha 50 px, fonte 31 px)
+  assert.ok(textBottom<nextHeadTextTop,'texto do título ('+textBottom+' px) termina antes do cabeçalho da próxima fileira ('+nextHeadTextTop.toFixed(1)+' px)');
+  assert.ok(titleTop+nameH<rowH+50,'área do nome não alcança o texto da próxima fileira');
+  // v11 avatar: o CSS do menu lateral desfaz o absolute genérico de `.nav-item svg`.
+  assert.match(css,/\.nav-avatar\.has-icon svg \{[^}]*position:\s*static/);
 });
 test('sem migração 005: avatar fica local e sync de perfis não quebra',async()=>{
   const h=harness();account(h);session(h);

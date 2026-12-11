@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),sharp=require('sharp');
 const root=path.join(__dirname,'..');
 test('ícones e splash do app existem e têm as dimensões declaradas',async()=>{
- const info=JSON.parse(fs.readFileSync(path.join(root,'app/appinfo.json')));assert.equal(info.version,'2.0.2');assert.equal(info.id,'com.amaxsilva.aura.player');
+ const info=JSON.parse(fs.readFileSync(path.join(root,'app/appinfo.json')));assert.equal(info.version,'2.0.3');assert.equal(info.id,'com.amaxsilva.aura.player');
  for(const [key,w,h] of [['icon',80,80],['largeIcon',130,130],['splashBackground',1920,1080]]) {
   const m=await sharp(path.join(root,'app',info[key])).metadata();assert.equal(m.width,w);assert.equal(m.height,h);assert.equal(m.format,'png');assert.equal(m.hasAlpha,false);
  }
