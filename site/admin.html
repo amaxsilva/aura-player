@@ -74,6 +74,22 @@
       <p id="grant-msg" class="msg" role="status"></p>
     </div>
 
+
+    <div class="card">
+      <h2>Gerar código de ativação</h2>
+      <p class="muted">Alternativa à ativação por e-mail: gere um código de uso
+      único (Premium por 12 meses) e entregue ao cliente. Ele informa o código
+      no app, em Configurações, logado na conta Aura dele. O código aparece
+      uma única vez aqui — copie antes de sair da página. Requer a migration
+      006 aplicada no Supabase.</p>
+      <form id="code-form">
+        <label for="code-note">Observação (opcional)</label>
+        <input id="code-note" type="text" placeholder="Ex.: venda Pix 12/12">
+        <p class="row"><button id="code-btn" class="primary" type="submit">Gerar código</button></p>
+      </form>
+      <p id="code-msg" class="msg" role="status"></p>
+    </div>
+
     <div class="card">
       <h2>Clientes</h2>
       <div class="row">

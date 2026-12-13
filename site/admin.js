@@ -276,6 +276,25 @@
     }).then(function () { btn.disabled = false; });
   });
 
+
+  $('code-form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var btn = $('code-btn');
+    btn.disabled = true;
+    msg('code-msg', 'Gerando código…');
+    rpc('admin_generate_activation_code', {
+      p_duration_days: 365,
+      p_code_expires_days: 90,
+      p_note: $('code-note').value.trim() || null
+    }).then(function (res) {
+      msg('code-msg', 'Código (copie agora, ele não aparece de novo): ' + res.code +
+        ' — vale Premium por 12 meses, uso único, resgatar em até 90 dias.', 'ok');
+      $('code-note').value = '';
+    }).catch(function (err) {
+      handleErr(err, 'code-msg');
+    }).then(function () { btn.disabled = false; });
+  });
+
   /* Se já havia sessão nesta aba, confirma no servidor antes de abrir. */
   if (session && session.access_token) {
     checkAdmin().then(showPanel).catch(function () {

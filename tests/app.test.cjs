@@ -18,7 +18,7 @@ function harness() {
   }};
   const context=vm.createContext({window:{localStorage,atob:(x)=>Buffer.from(x,'base64').toString('binary')},document,console,Promise,Date,Math,JSON,
     setTimeout:fn=>{timeouts.set(++timerId,fn);return timerId;},clearTimeout:id=>timeouts.delete(id),setInterval:fn=>{intervals.set(++timerId,fn);return timerId;},clearInterval:id=>intervals.delete(id),XMLHttpRequest:XHR});
-  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64, ViewerProfiles:ViewerProfiles, PROFILE_AVATARS:PROFILE_AVATARS, avatarSvg:avatarSvg, validAvatar:validAvatar, paintAvatar:paintAvatar, SubPrefs:SubPrefs, parseMovie:parseMovie, parseSeries:parseSeries, detailMeta:detailMeta, fmtDurationText:fmtDurationText, ageRatingText:ageRatingText};})();'),context);
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64, ViewerProfiles:ViewerProfiles, Trial:Trial, TrialScreen:TrialScreen, PROFILE_AVATARS:PROFILE_AVATARS, avatarSvg:avatarSvg, validAvatar:validAvatar, paintAvatar:paintAvatar, SubPrefs:SubPrefs, parseMovie:parseMovie, parseSeries:parseSeries, detailMeta:detailMeta, fmtDurationText:fmtDurationText, ageRatingText:ageRatingText};})();'),context);
   const api=context.window.testing;
   // Testes do motor de sync usam config falsa; o app publicado roda Local (config vazia).
   api.CONFIG.SUPABASE_URL='https://project.example'; api.CONFIG.SUPABASE_ANON_KEY='public-test-key';
@@ -290,7 +290,7 @@ test('aviso agendado da conta antiga não aparece depois de trocar a conta',()=>
 
 test('base grade: Local padrão sem sessão, Premium configurado e demonstração isolada',()=>{
   const info=JSON.parse(fs.readFileSync(__dirname+'/../app/appinfo.json','utf8'));
-  assert.equal(info.id,'com.amaxsilva.aura.player'); assert.equal(info.version,'2.0.3');
+  assert.equal(info.id,'com.amaxsilva.aura.player'); assert.equal(info.version,'2.0.4');
   assert.match(source,/mispwjrqhqpplokokalr\.supabase\.co/); assert.match(source,/Ver demonstração|login-demo/);
   assert.doesNotMatch(source,/var Profiles|login-profiles/);
   const h=harness();
@@ -686,4 +686,42 @@ test('legendas: preferência por perfil, idioma, tamanho/fundo e faixa lembrada'
   assert.match(html,/id="screen-profiles"/);
   assert.match(source,/Quem está assistindo\?/);
   assert.doesNotMatch(source,/Minha lista/);
+});
+test('trial 7 dias: servidor manda no prazo, contagem visível e bloqueio ao vencer',async()=>{
+  const h=harness();account(h);
+  const now=Date.now();
+  const task=h.Trial.check();await tick();
+  assert.equal(h.pending.length,1);
+  assert.match(h.pending[0].url,/rpc\/start_or_get_trial$/);
+  assert.ok(h.pending[0].body.p_device_id.length>8);
+  h.pending[0].done({premium_active:false,trial_active:true,started_at:new Date(now).toISOString(),expires_at:new Date(now+7*86400000).toISOString(),server_now:new Date(now).toISOString(),days_left:7});
+  await task;
+  assert.equal(h.Trial.state,'trial');
+  assert.equal(h.Trial.daysLeft(),7);
+  assert.match(h.Trial.label(),/faltam 7 dias/);
+  assert.equal(h.Trial.blocked(),false);
+  // Venceu no servidor: bloqueia, sem apagar dados locais.
+  favorite(h);
+  h.Trial.apply({premium_active:false,trial_active:false,started_at:new Date(now-8*86400000).toISOString(),expires_at:new Date(now-86400000).toISOString(),server_now:new Date(now).toISOString(),days_left:0},false);
+  assert.equal(h.Trial.state,'expired');
+  assert.equal(h.Trial.blocked(),true);
+  assert.equal(h.Store.isFav('movie','movie1'),true);
+  // Premium ativo destrava na hora.
+  h.Trial.apply({premium_active:true,premium_until:new Date(now+365*86400000).toISOString(),trial_active:false,expires_at:null,server_now:new Date(now).toISOString()},false);
+  assert.equal(h.Trial.state,'premium');
+  assert.equal(h.Trial.blocked(),false);
+});
+test('trial: migration 006 ausente (404) não bloqueia ninguém',async()=>{
+  const h=harness();account(h);
+  const task=h.Trial.check();await tick();
+  h.pending[0].done({message:'function not found'},404);
+  await task;
+  assert.equal(h.Trial.state,'unavailable');
+  assert.equal(h.Trial.blocked(),false);
+});
+test('trial: relógio do aparelho adiantado não encurta o teste',async()=>{
+  const h=harness();account(h);
+  const serverNow=Date.now()-3600000; // servidor 1h atrás do relógio local
+  h.Trial.apply({premium_active:false,trial_active:true,started_at:new Date(serverNow).toISOString(),expires_at:new Date(serverNow+7*86400000).toISOString(),server_now:new Date(serverNow).toISOString(),days_left:7},false);
+  assert.equal(h.Trial.daysLeft(),7);
 });

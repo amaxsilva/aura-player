@@ -590,3 +590,23 @@ html, body {
 #video.sub-size-pequena::cue { font-size:72%; }
 #video.sub-size-normal::cue { font-size:100%; }
 #video.sub-size-grande::cue { font-size:145%; }
+
+/* ---------- Trial de 7 dias: contagem visível + tela de ativação ---------- */
+.trial-chip {
+  position: absolute; top: 34px; right: 48px; z-index: 60;
+  padding: 12px 26px; border-radius: 999px;
+  background: rgba(11,15,24,0.88); border: 2px solid rgba(62,224,197,0.55);
+  color: #dbe3f2; font-size: 24px; font-weight: 700; pointer-events: none;
+}
+.trial-chip.urgent { border-color: #ffcf6b; color: #ffcf6b; }
+#screen-trial { background: #07090e; }
+.trial-box {
+  position: absolute; left: 50%; top: 50%; width: 980px;
+  -webkit-transform: translate(-50%,-50%); transform: translate(-50%,-50%);
+  text-align: center; padding: 64px 72px; border-radius: 32px;
+  background: #0e121b; border: 1px solid rgba(255,255,255,0.08);
+}
+.trial-title { font-size: 56px; color: #fff; margin-bottom: 26px; }
+.trial-text { font-size: 29px; line-height: 1.55; color: #bbc5d8; }
+.trial-btns { margin-top: 44px; }
+.trial-support { margin-top: 36px; font-size: 24px; color: #8c94a8; }

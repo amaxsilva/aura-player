@@ -19,7 +19,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '2.0.3';
+  var APP_VERSION = '2.0.4';
 
   // =========================================================================
   // CONFIGURAÇÃO — preencha antes de empacotar
@@ -1877,6 +1877,206 @@
 
 
   // =========================================================================
+  // Trial — teste gratuito de 7 dias (servidor é a autoridade)
+  // -------------------------------------------------------------------------
+  // O início do teste fica registrado no Supabase (migration
+  // 006_trial_7_dias.sql), amarrado à conta Aura e/ou ao identificador
+  // estável do aparelho. O app nunca confia em data salva localmente
+  // para decidir o prazo: ele pergunta ao servidor (RPC
+  // start_or_get_trial) quanto falta. Desinstalar/reinstalar, trocar de
+  // conta no mesmo aparelho ou de aparelho na mesma conta não reinicia
+  // os 7 dias. O cache local serve só para mostrar a contagem e para
+  // segurar o bloqueio quando o aparelho está sem rede.
+  //
+  // Estados: 'unknown' (ainda não verificou / sem rede e sem cache:
+  // não bloqueia, reverifica), 'unavailable' (migration 006 ainda não
+  // aplicada no servidor: comportamento antigo, sem bloqueio),
+  // 'trial' (dentro dos 7 dias), 'expired' (prazo acabou sem Premium:
+  // tela de ativação, sem apagar nada), 'premium' (Premium ativo).
+  // =========================================================================
+  var Trial = {
+    state: 'unknown',
+    data: null,          // última resposta do servidor (ou cache)
+    _checking: null,
+    _timer: null,
+    platform: function () {
+      try {
+        if (window.AuraAndroid) return window.AuraAndroid.isTv && window.AuraAndroid.isTv() ? 'android-tv' : 'android';
+      } catch (e) { /* ponte indisponível */ }
+      return 'webos';
+    },
+    // Identificador estável do aparelho. Android: ANDROID_ID via ponte
+    // nativa (sobrevive a desinstalar/reinstalar; muda só com reset de
+    // fábrica ou troca de usuário do aparelho). LG/webOS: chave local
+    // persistente do app — se ela se perder numa reinstalação, quem
+    // amarra o teste é a conta Aura (por isso o app incentiva entrar).
+    deviceId: function () {
+      try {
+        if (window.AuraAndroid && window.AuraAndroid.getDeviceId) {
+          var id = window.AuraAndroid.getDeviceId();
+          if (id) return 'android:' + id;
+        }
+      } catch (e) { /* segue para a chave local */ }
+      return 'local:' + (Sync.deviceKey || LS.get('device_key', 'sem-chave'));
+    },
+    daysLeft: function () {
+      if (!this.data || !this.data.expires_at) return null;
+      var ms = toMs(this.data.expires_at) - this.effectiveNow();
+      return Math.max(0, Math.ceil(ms / 86400000));
+    },
+    // "Agora" corrigido pelo relógio do servidor (offset gravado na
+    // última verificação): adiantar/atrasar o relógio do aparelho não
+    // estica nem encurta o teste.
+    effectiveNow: function () {
+      var offset = LS.get('trial_clock_offset', 0) || 0;
+      return Date.now() + offset;
+    },
+    blocked: function () {
+      return !Demo.active && this.state === 'expired' && !Sync.isPremium();
+    },
+    label: function () {
+      if (Sync.isPremium() || this.state === 'premium') return '';
+      if (this.state === 'expired') return 'Teste de 7 dias encerrado';
+      if (this.state === 'trial') {
+        var d = this.daysLeft();
+        if (d === null) return 'Teste gratuito ativo';
+        if (d <= 1) return 'Teste gratuito: último dia';
+        return 'Teste gratuito: faltam ' + d + ' dias';
+      }
+      return '';
+    },
+    apply: function (d, fromCache) {
+      if (!d || typeof d !== 'object') return;
+      this.data = d;
+      if (!fromCache && d.server_now) {
+        LS.set('trial_clock_offset', toMs(d.server_now) - Date.now());
+      }
+      if (d.premium_active || Sync.isPremium()) this.state = 'premium';
+      else if (d.expires_at && toMs(d.expires_at) > this.effectiveNow()) this.state = 'trial';
+      else if (d.expires_at) this.state = 'expired';
+      else this.state = 'unknown';
+      if (!fromCache) LS.set('trial_state', d);
+      this.paint();
+      Bus.emit('trial-changed', this.state);
+      if (this.blocked()) this.enforce();
+      else if (typeof Screens !== 'undefined' && Screens.top() && Screens.top().name === 'trial') Screens.replace('home');
+    },
+    paint: function () {
+      var chip = $('trial-chip');
+      if (chip) {
+        var text = Demo.active ? '' : this.label();
+        chip.textContent = text;
+        chip.classList.toggle('hidden', !text);
+        chip.classList.toggle('urgent', this.state === 'expired' || (this.daysLeft() !== null && this.daysLeft() <= 1));
+      }
+    },
+    // Tela de ativação quando o prazo acaba: configurações, conta e
+    // dados continuam intactos; só o uso do app fica parado aqui.
+    enforce: function () {
+      if (!this.blocked()) return;
+      if (typeof Screens === 'undefined' || !Screens.map || !Screens.map.trial) return;
+      var top = Screens.top();
+      if (top && (top.name === 'trial' || top.name === 'settings' || top.name === 'privacy' || top.name === 'login')) return;
+      if (Player.active && Player.active()) { try { Player.close(); } catch (e) { /* já parado */ } }
+      Screens.replace('trial');
+    },
+    check: function () {
+      var self = this;
+      if (Demo.active) { this.state = 'unknown'; this.paint(); return Promise.resolve(null); }
+      if (!Sync.configured()) { this.state = 'unavailable'; return Promise.resolve(null); }
+      if (this._checking) return this._checking;
+      var send = function (tok) {
+        return request({
+          method: 'POST',
+          url: CONFIG.SUPABASE_URL + '/rest/v1/rpc/start_or_get_trial',
+          headers: {
+            apikey: CONFIG.SUPABASE_ANON_KEY,
+            Authorization: 'Bearer ' + (tok || CONFIG.SUPABASE_ANON_KEY),
+            'Content-Type': 'application/json', Accept: 'application/json'
+          },
+          body: {p_device_id: self.deviceId(), p_platform: self.platform()},
+          timeout: 15000
+        });
+      };
+      var p = (Sync.hasSession()
+        ? Sync.token(false).then(send, function () { return send(null); })
+        : send(null)
+      ).then(function (d) {
+        self._checking = null;
+        self.apply(d, false);
+        return d;
+      }, function (err) {
+        self._checking = null;
+        if (err && err.status === 404) {
+          // Migration 006 ainda não aplicada: sem bloqueio (rollout
+          // seguro). Assim que o dono aplicar, o teste passa a valer.
+          self.state = 'unavailable'; self.paint();
+          Log.warn('Trial indisponível no servidor (migration 006 pendente)');
+          return null;
+        }
+        // Sem rede: usa o cache do servidor. Se o cache diz que venceu,
+        // continua bloqueado; se não há cache, não bloqueia e tenta de
+        // novo na próxima abertura/volta da rede.
+        var cache = LS.get('trial_state', null);
+        if (cache && cache.expires_at) self.apply(cache, true);
+        else { self.state = 'unknown'; self.paint(); }
+        Log.warn('Não foi possível verificar o teste de 7 dias', err);
+        return null;
+      });
+      this._checking = p;
+      return p;
+    },
+    init: function () {
+      var self = this;
+      var cache = LS.get('trial_state', null);
+      if (cache && cache.expires_at && !Sync.isPremium()) this.apply(cache, true);
+      this.check();
+      // Contagem regressiva viva + reverificação periódica.
+      clearInterval(this._timer);
+      this._timer = setInterval(function () {
+        if (self.state === 'trial' && self.daysLeft() === 0) self.check();
+        else self.paint();
+      }, 60000);
+      setInterval(function () { self.check(); }, CONFIG.ENTITLEMENT_RECHECK_MS);
+      Bus.on('entitlement-changed', function () { self.check(); });
+      window.addEventListener('online', function () { self.check(); });
+    }
+  };
+
+  // Tela de ativação (teste encerrado). Não apaga nada: leva para
+  // Configurações (conta Aura + código) e permite reverificar depois
+  // que o responsável ativar o Premium pelo e-mail.
+  var TrialScreen = {
+    el: null,
+    init: function () {
+      this.el = $('screen-trial');
+      var self = this;
+      var go = $('trial-go-settings'), retry = $('trial-retry');
+      if (go) go._action = function () { Screens.show('settings'); };
+      if (retry) retry._action = function () {
+        Toast.show('Verificando sua ativação…');
+        Sync.checkEntitlement().then(function () { return Trial.check(); }).then(function () {
+          if (!Trial.blocked()) { Toast.show('Premium ativo. Bom filme!'); Screens.replace('home'); }
+          else Toast.show('Ainda não encontramos Premium ativo nesta conta/aparelho.');
+        });
+      };
+      void self;
+    },
+    onShow: function () {
+      var msg = $('trial-msg');
+      if (msg) {
+        msg.textContent = 'Seu teste gratuito de 7 dias terminou. Para continuar usando o Aura Player, ' +
+          'ative o Premium por 12 meses: entre ou crie sua Conta Aura em Configurações e peça a ativação ' +
+          'ao responsável informando o e-mail da conta, ou informe um código de ativação. ' +
+          'Suas configurações, favoritos e progresso continuam salvos neste aparelho.';
+      }
+      var first = $('trial-go-settings');
+      if (first) Focus.set(first);
+    },
+    onHide: function () {}
+  };
+
+  // =========================================================================
   // Focus — foco lógico (classe .focused) + navegação espacial por geometria
   // =========================================================================
   function isFocusable(n) {
@@ -1987,6 +2187,11 @@
     reg: function (name, c) { c.name = name; this.map[name] = c; },
     top: function () { return this.stack[this.stack.length - 1] || null; },
     show: function (name, p) {
+      // Teste de 7 dias encerrado sem Premium: só ativação/configurações.
+      if (typeof Trial !== 'undefined' && Trial.blocked() &&
+          name !== 'trial' && name !== 'settings' && name !== 'privacy' && name !== 'login') {
+        name = 'trial'; p = {};
+      }
       var cur = this.top();
       if (cur) { cur.lastFocus = Focus.cur; if (cur.onHide) cur.onHide(); cur.el.classList.remove('active'); }
       var c = this.map[name];
@@ -4816,8 +5021,9 @@
       // --- Plano Local x Premium
       var plan = el('div', 's-card focusable'); plan.setAttribute('data-fid', 's-plan'); plan.setAttribute('aria-label', 'Seu plano: ' + Sync.planLabel()); plan.appendChild(el('h2', '', 'Seu plano'));
       this.row(plan, 'Plano atual', Sync.planLabel());
+      if (!Sync.isPremium() && Trial.label()) this.row(plan, 'Teste gratuito', Trial.label().replace('Teste gratuito: ', ''));
       plan.appendChild(el('p', 's-text',
-        'Local (grátis): tudo funciona nesta TV e nada é enviado para a nuvem. ' +
+        'Teste gratuito: 7 dias completos a partir do primeiro uso, registrados no servidor. Depois, o uso continua com o Premium. ' +
         'Premium (pago, 12 meses): progresso e favoritos sincronizam entre as suas TVs pela sua Conta Aura Premium. ' +
         'A ativação é feita pelo responsável no e-mail da sua Conta Aura Premium (ou com código de ativação). ' +
         'Na loja da LG, qualquer cobrança seguirá as regras de billing da LG.'));
@@ -5304,6 +5510,7 @@
     Screens.reg('login', Login); Screens.reg('home', Home); Screens.reg('detail', Detail);
     Screens.reg('player', Player); Screens.reg('settings', Settings); Screens.reg('privacy', Privacy);
     Screens.reg('profiles', ProfileScreen);
+    TrialScreen.init(); Screens.reg('trial', TrialScreen);
 
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('mouseover', onMouseOver, false);
@@ -5338,6 +5545,7 @@
     } else {
       Screens.replace('login');
     }
+    Trial.init();
     StartupSound.play();
     // Premium revalida no servidor a cada abertura (Sync.init/selectAccount).
     var daysLeft = Sync.premiumDaysLeft();

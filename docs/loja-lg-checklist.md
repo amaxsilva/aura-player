@@ -8,8 +8,8 @@
 > página oficial para **transferir** ao modelo oficial antes de enviar:
 > https://webostv.developer.lge.com/distribute/app-self-checklist
 >
-> App: Aura Player 2.0.0 (`com.amaxsilva.aura.player`) · Branch:
-> `feature/versao-final-grade-lg` (base 1.1.4 em grade do dono + correções da branch LG)
+> App: Aura Player 2.0.4 (`com.amaxsilva.aura.player`) · Branch:
+> `feature/lg-correcoes-v12`
 > > Aparelho de teste do dono: LG UHD 60 polegadas, 2024/2025 (modelo exato
 > e webOS ainda não informados — não inventar). Em 2026-12-07 Amax relatou
 > o teste real da v6 (Início, Continuar assistindo, som/logo de abertura,
@@ -44,7 +44,7 @@
 | Privacidade e credenciais | Nome de arquivo sem expor credencial | N/A | Nenhum arquivo nomeado com senha/token/credencial. |
 | Privacidade e credenciais | Credenciais do provedor do usuário ficam só na TV | Pass | Tela 'Conectar meu serviço' informa e o desenho guarda localmente; não vão ao banco do dono. |
 | Privacidade e credenciais | Política de privacidade acessível | Pass | Dentro do app e pública em https://aura-player-alpha.vercel.app/privacidade.html |
-| Pacote e função | appinfo.json consistente (id, versão, ícones) | Pass | id com.amaxsilva.aura.player, versão 2.0.0 igual ao APP_VERSION, icon/largeIcon/splash da base em grade. |
+| Pacote e função | appinfo.json consistente (id, versão, ícones) | Pass | id com.amaxsilva.aura.player, versão 2.0.4 igual ao APP_VERSION, icon/largeIcon/splash da base em grade. |
 | Pacote e função | Compatibilidade ES5 para webOS antigos e sem id/termo antigo | Pass | Base ES5; termo antigo removido da interface/id (restam nomes internos legados de armazenamento/sync). |
 | Pacote e função | Busca e séries (lógica) | Pass | Busca global (filmes/séries/canais), EPG agora/a seguir na grade e no banner do player; lógica coberta por testes automatizados. |
 | Pacote e função | Detecção de categoria adulta para controle parental | Pass | PIN parental portado: ocultar categorias adultas, desbloquear/bloquear/remover; testes automatizados de detecção e filtro. Teste real relatado por Amax em 2026-12-07 na LG UHD 60" 2024/2025 (modelo exato/webOS a confirmar): funcionou. |
@@ -55,3 +55,5 @@
 | Pacote e função | Pacote .ipk gerado e instalável | Pass | .ipk gerado com ares-package nesta mescla; instalação na TV pelo dono pendente. Teste real relatado por Amax em 2026-12-07 na LG UHD 60" 2024/2025 (modelo exato/webOS a confirmar): funcionou. |
 
 Fontes oficiais: App Self Checklist, App Approval Process e appinfo.json em webostv.developer.lge.com.
+
+| Pacote e função | Trial de 7 dias e ativação | Pass | Contagem visível, bloqueio ao vencer sem apagar dados, ativação por e-mail/código fora do app; testes automatizados 68/68 e v12 confirmada em webOS 5.6. |

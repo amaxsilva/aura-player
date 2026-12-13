@@ -1,15 +1,14 @@
 # Aura Player — dados prontos para o LG Seller Lounge
 
-Documento de preparação da **v6** (branch `feature/versao-final-grade-lg`,
-HEAD `d645d8b`, testes automatizados 56/56). **Nada foi enviado à LG.**
+Documento de preparação da **v12** (branch `feature/lg-correcoes-v12`,
+testes automatizados 68/68). **Nada foi enviado à LG.**
 Copie cada campo para o formulário vigente do Seller Lounge e revise antes
 de submeter. Não envie login/senha da conta LG para ninguém; o
 preenchimento final é feito pelo dono na própria conta, com revisão dele
 antes do envio.
 
-Teste real relatado por Amax em 2026-12-07 na LG UHD 60" 2024/2025
-(modelo exato/webOS a confirmar): os itens pendentes de teste na TV
-basicamente funcionaram. Checklist: **30 Pass · 2 N/A · 0 Pendente**
+V12 confirmada por Amax em 2026-12-13 rodando na TV do Amaike
+(65UN7310, webOS 5.6), após pacote com datas internas atuais. Checklist: **30 Pass · 2 N/A · 0 Pendente**
 (`docs/loja-lg-checklist.md`/`.csv`), a transferir para o modelo oficial
 vigente baixado no Seller Lounge.
 
@@ -17,12 +16,12 @@ vigente baixado no Seller Lounge.
 
 - **Nome do app:** Aura Player
 - **App ID (igual ao `appinfo.json`, definitivo):** `com.amaxsilva.aura.player`
-- **Versão:** 2.0.0
+- **Versão:** 2.0.4
 - **Categoria sugerida:** Entretenimento (Entertainment)
 - **Países:** Brasil (começar só pelo Brasil reduz atrito de idioma/suporte)
 - **Idioma da ficha:** Português (Brasil)
-- **Preço:** Grátis (plano Local). Premium é sincronização opcional;
-  validar as regras de cobrança da LG antes de cobrar dentro da loja.
+- **Preço:** teste grátis de 7 dias; depois, ativação Premium de 12 meses
+  fora do app (3rd Party Billing / Subscription, sem webOS Pay).
 - **URL da política de privacidade:**
   https://aura-player-alpha.vercel.app/privacidade.html
 - **E-mail de suporte:** costac404@gmail.com
@@ -68,12 +67,16 @@ Recursos:
 
 Planos:
 
-- **Local (grátis):** tudo fica salvo somente nesta TV. Nenhum dado sai do
-  aparelho.
-- **Premium (opcional):** conta Aura para sincronizar favoritos e
-  progresso entre TVs, com **até 3 perfis** por conta (cada perfil com
-  favoritos e Continuar assistindo próprios). Se o Premium expirar, o app
-  volta ao modo Local sem apagar o que está na TV.
+- **Teste grátis por 7 dias** com tudo liberado, registrado no servidor a
+  partir do primeiro uso; desinstalar e reinstalar não reinicia o teste.
+- **Depois do teste,** o uso continuado exige a ativação Premium
+  (12 meses), feita fora do app: crie sua Conta Aura no app e informe seu
+  e-mail ao suporte para ativação, ou use um código de ativação. Nenhum
+  pagamento é feito dentro do app. Sem Premium, o app para na tela de
+  ativação sem apagar configurações, favoritos ou progresso.
+- **Premium:** sincroniza favoritos e progresso entre aparelhos, com
+  **até 3 perfis** por conta. Renovar antes do vencimento adiciona
+  12 meses.
 
 É necessário ter um serviço/provedor próprio compatível. O Aura Player não
 vende nem inclui nenhum conteúdo.
@@ -148,9 +151,10 @@ Transferir para o modelo oficial vigente do UX Scenario antes do envio.
    Setas percorrem todos os itens, inclusive saindo de e-mail/senha.
 10. **Voltar na raiz:** comportamento da plataforma (Home/popup de saída
     conforme a versão do webOS).
-11. **Sem Premium:** nenhum dado sai da TV. **Com Premium ativo:**
-    favoritos/progresso sincronizam por perfil; ao expirar, volta ao
-    Local sem perder dados locais.
+11. **Trial/ativação:** primeiro uso inicia 7 dias grátis com contagem
+    visível; ao vencer sem Premium, tela de ativação sem apagar dados.
+    Ativação por e-mail no dashboard do dono ou código único, fora do
+    app. Com Premium ativo, favoritos/progresso sincronizam por perfil.
 
 ## Instruções para o QA da LG (campo de informações de teste)
 
@@ -163,14 +167,14 @@ Transferir para o modelo oficial vigente do UX Scenario antes do envio.
 > fica em Configurações → Sair da demonstração. O uso real exige a fonte
 > licenciada do próprio usuário; nenhuma lista comercial ou sem direitos
 > deve ser usada para teste. Aparelho de teste do dono: LG UHD 60
-> polegadas, 2024/2025 (modelo/webOS a confirmar), teste real relatado em
-> 2026-12-07.
+> polegadas e na 65UN7310 webOS 5.6 do Amaike (v12 confirmada em
+> 2026-12-13). Trial de 7 dias e ativação fora do app conforme descrição.
 
 ## Pacote .ipk
 
-Gerado com `ares-package` a partir da v6 e pronto para upload como
-**`Aura_Player_2.0.0_v6.ipk`** (nome com underline, sem espaços) na pasta
-de preparação do dono. App ID `com.amaxsilva.aura.player`, versão 2.0.0.
+Gerado com `ares-package` a partir da v12, com datas internas atuais
+(compatível webOS 5), como **`Aura_Player_2.0.4_v12.ipk`** (nome com
+underline, sem espaços). App ID `com.amaxsilva.aura.player`, versão 2.0.4.
 Cada submissão/atualização precisa de versão maior que a anterior.
 
 ## O que ainda falta antes do envio final
@@ -183,8 +187,7 @@ Cada submissão/atualização precisa de versão maior que a anterior.
       costac404@gmail.com);
 - [ ] Confirmar no formulário vigente quantidades/tamanhos de imagens e
       se capturas compostas são aceitas ou se exigem capturas reais;
-- [ ] Validar regras de cobrança da LG antes de cobrar o Premium na loja
-      (primeira versão grátis/Local; Premium opcional);
+- [ ] Billing: 3rd Party Billing / Subscription; nenhum pagamento no app;
 - [ ] Entrar no Seller Lounge pela conta do dono (login seguro, nunca
       senha pelo chat), preencher com os dados acima, revisar tudo com o
       dono e só então enviar com o ok dele. Aprovação não é garantida:
