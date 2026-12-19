@@ -216,6 +216,17 @@ html, body {
 .more-count { margin-top: 10px; font-size: 22px; color: #3ee0c5; }
 .cell.skel .cell-art { background: #10141f; }
 .cell.skel.err .more-inner { padding-top: 100px; font-size: 22px; }
+/* Capa baixando: pulso sutil no placeholder (parece carregando, não quebrado).
+   A classe img-loading entra ao liberar a imagem e sai no onload/onerror. */
+@-webkit-keyframes cell-ph-pulse { 0% { opacity: 1; } 50% { opacity: .55; } 100% { opacity: 1; } }
+@keyframes cell-ph-pulse { 0% { opacity: 1; } 50% { opacity: .55; } 100% { opacity: 1; } }
+.cell-art.img-loading .cell-ph {
+  -webkit-animation: cell-ph-pulse 1.2s ease-in-out infinite;
+  animation: cell-ph-pulse 1.2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion:reduce) {
+  .cell-art.img-loading .cell-ph { -webkit-animation:none!important; animation:none!important; }
+}
 
 /* ---------- Visão grade ---------- */
 #cat-col { position: absolute; left: 0; top: 0; width: 400px; height: 1080px; background: #0b0e16; }

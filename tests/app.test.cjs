@@ -13,12 +13,25 @@ function harness() {
     done(data,status=200) {this.status=status;this.responseText=JSON.stringify(data);this.onload();}
   }
   const localStorage={getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k),key:i=>[...memory.keys()][i]??null,get length(){return memory.size;}};
-  const document={readyState:'loading',addEventListener(){},getElementById(id) {
-    return elements[id] ||= {textContent:'',classList:{add(){},remove(){},toggle(){}},style:{}};
+  function fakeEl(tag) {
+    const classes=new Set();
+    const e={tagName:String(tag||'div').toUpperCase(),children:[],style:{},textContent:'',className:'',parentNode:null,_html:'',
+      classList:{add:(...cs)=>cs.forEach(c=>classes.add(c)),remove:(...cs)=>cs.forEach(c=>classes.delete(c)),
+        toggle:(c,f)=>{const on=f===undefined?!classes.has(c):!!f;if(on)classes.add(c);else classes.delete(c);return on;},
+        contains:c=>classes.has(c)},
+      appendChild(ch){ch.parentNode=e;e.children.push(ch);return ch;},
+      removeChild(ch){e.children=e.children.filter(x=>x!==ch);ch.parentNode=null;return ch;},
+      setAttribute(k,v){e[k]=v;},getAttribute(k){return e[k]??null;},removeAttribute(k){delete e[k];},
+      querySelectorAll:()=>[],contains:()=>false};
+    Object.defineProperty(e,'innerHTML',{get:()=>e._html,set:v=>{e._html=v;if(v==='')e.children=[];}});
+    return e;
+  }
+  const document={readyState:'loading',addEventListener(){},createElement:tag=>fakeEl(tag),getElementById(id) {
+    return elements[id] ||= fakeEl('div');
   }};
   const context=vm.createContext({window:{localStorage,atob:(x)=>Buffer.from(x,'base64').toString('binary')},document,console,Promise,Date,Math,JSON,
     setTimeout:fn=>{timeouts.set(++timerId,fn);return timerId;},clearTimeout:id=>timeouts.delete(id),setInterval:fn=>{intervals.set(++timerId,fn);return timerId;},clearInterval:id=>intervals.delete(id),XMLHttpRequest:XHR});
-  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64, ViewerProfiles:ViewerProfiles, Trial:Trial, TrialScreen:TrialScreen, PROFILE_AVATARS:PROFILE_AVATARS, avatarSvg:avatarSvg, validAvatar:validAvatar, paintAvatar:paintAvatar, SubPrefs:SubPrefs, parseMovie:parseMovie, parseSeries:parseSeries, detailMeta:detailMeta, fmtDurationText:fmtDurationText, ageRatingText:ageRatingText};})();'),context);
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testing = {Demo:Demo, Sync:Sync, Store:Store, Xtream:Xtream, LS:LS, Player:Player, syncLocalHash:syncLocalHash, Home:Home, ExpiryNotice:ExpiryNotice, CONFIG:CONFIG, Support:Support, Modal:Modal, Screens:Screens, Focus:Focus, Parental:Parental, Catalog:Catalog, epgLine:epgLine, recentCategory:recentCategory, settingsNavIndex:settingsNavIndex, StartupSound:StartupSound, isAdultCategory:isAdultCategory, decodeB64:decodeB64, ViewerProfiles:ViewerProfiles, Trial:Trial, TrialScreen:TrialScreen, PROFILE_AVATARS:PROFILE_AVATARS, avatarSvg:avatarSvg, validAvatar:validAvatar, paintAvatar:paintAvatar, SubPrefs:SubPrefs, NextEpPrefs:NextEpPrefs, makeCard:makeCard, setCardImg:setCardImg, parseMovie:parseMovie, parseSeries:parseSeries, detailMeta:detailMeta, fmtDurationText:fmtDurationText, ageRatingText:ageRatingText};})();'),context);
   const api=context.window.testing;
   // Testes do motor de sync usam config falsa; o app publicado roda Local (config vazia).
   api.CONFIG.SUPABASE_URL='https://project.example'; api.CONFIG.SUPABASE_ANON_KEY='public-test-key';
@@ -134,7 +147,7 @@ test('sessão Premium válida é reutilizada sem novo login',async()=>{
 test('app continua ES5 e contrato Premium preservado',()=>{
  require('acorn').parse(source,{ecmaVersion:5});
  assert.doesNotMatch(source,/iptv-login/);assert.match(source,/my_entitlement/);assert.match(source,/mispwjrqhqpplokokalr/);
- assert.match(source,/NEXT_EPISODE_NOTICE_SECONDS: 120/);assert.match(source,/NEXT_EPISODE_COUNTDOWN_SECONDS: 10/);assert.match(fs.readFileSync(__dirname+'/../app/index.html','utf8'),/data-section="home"/);
+ assert.match(source,/NEXT_EPISODE_NOTICE_SECONDS: 120/);assert.match(source,/NEXT_EPISODE_COUNTDOWN_SECONDS: 10/);assert.match(source,/NEXT_EPISODE_AUTO_DEFAULT_SECONDS: 30/);assert.match(fs.readFileSync(__dirname+'/../app/index.html','utf8'),/data-section="home"/);
 });
 
 test('falha ao buscar saves Premium aparece no status',async()=>{
@@ -239,29 +252,119 @@ function countdownHarness(){
  h.Player.v={duration:1000,currentTime:939,paused:false,seeking:false};h.Player.state='playing';h.Player.hideOsd=()=>{};h.Player.showOsd=()=>{};
  return h;
 }
-test('aviso começa faltando 2 min, contagem é de 10 s e avanço só no fim real',()=>{
+test('próximo episódio automático: padrão 30 s, opções persistem localmente e valor inválido volta ao padrão',()=>{
+ const h=harness();
+ assert.equal(h.NextEpPrefs.get(),30);assert.equal(h.NextEpPrefs.label(),'30 segundos');
+ assert.equal(h.NextEpPrefs.CHOICES.map(c=>c[0]).join(','),'10,30,60,end');
+ for(const v of [10,60,'end',30]){assert.equal(h.NextEpPrefs.set(v),v);assert.equal(h.NextEpPrefs.get(),v);}
+ assert.equal(h.memory.get('iptv.next_episode_auto'),'30'); // localStorage, sem nuvem
+ assert.equal(h.NextEpPrefs.set(45),30);assert.equal(h.NextEpPrefs.get(),30);
+ h.LS.set('next_episode_auto',45);assert.equal(h.NextEpPrefs.get(),30);
+ assert.equal(h.NextEpPrefs.label('end'),'Só ao terminar o episódio');
+ assert.match(source,/Reprodução/);assert.match(source,/Próximo episódio automático: ' \+ choice\[1\] \+ \(selected \? ' \(atual\)' : ''\)/);
+});
+test('aviso começa faltando 2 min e contagem padrão de 30 s avança sozinha ao zerar, mesmo com créditos',()=>{
  const h=countdownHarness();let next=0;h.Player.playNext=()=>{next++;h.Player.clearTimer('countdown');};
  h.Player.v.currentTime=879;h.Player.checkCountdown();assert.equal(h.intervals.size,0); // antes dos 2 min: nada
- h.Player.v.currentTime=880;h.Player.checkCountdown();assert.equal(h.Player.cdLeft,10); // card aos 2 min, contagem de 10 s
+ h.Player.v.currentTime=880;h.Player.checkCountdown();assert.equal(h.Player.cdLeft,30); // card aos 2 min, contagem padrão de 30 s
+ assert.equal(h.Player.cdMode,30);
+ assert.equal(h.elements['p-next-count'].textContent,'Próximo episódio em 0:30');
+ const run=()=>h.intervals.get(h.Player.timers.countdown)();
+ h.Player.v.paused=true;run();assert.equal(h.Player.cdLeft,30); // pausa não desconta
+ h.Player.v.paused=false;h.document.hidden=true;run();assert.equal(h.Player.cdLeft,30);h.document.hidden=false;
+ h.Player.state='buffering';run();assert.equal(h.Player.cdLeft,30);h.Player.state='playing'; // buffering pausa a contagem
+ run();assert.equal(h.Player.cdLeft,29);
+ for(let i=0;i<28;i++)run();
+ assert.equal(h.Player.cdLeft,1);assert.equal(next,0);
+ run();assert.equal(next,1); // zerou e avançou, ainda faltando ~90 s de episódio
+});
+test('contagens de 10 s e 60 s avançam ao zerar',()=>{
+ for(const mode of [10,60]){
+  const h=countdownHarness();h.NextEpPrefs.set(mode);let next=0;
+  h.Player.playNext=()=>{next++;h.Player.clearTimer('countdown');};
+  h.Player.v.currentTime=880;h.Player.checkCountdown();assert.equal(h.Player.cdLeft,mode);
+  const run=()=>h.intervals.get(h.Player.timers.countdown)();
+  for(let i=0;i<mode-1;i++)run();
+  assert.equal(next,0,mode+'s ainda contando');
+  run();assert.equal(next,1,mode+'s avançou ao zerar');
+ }
+});
+test("modo 'Só ao terminar o episódio' mantém o comportamento atual: 10 s, pronto e avanço só no fim real",()=>{
+ const h=countdownHarness();h.NextEpPrefs.set('end');let next=0;h.Player.playNext=()=>{next++;h.Player.clearTimer('countdown');};
+ h.Player.v.currentTime=880;h.Player.checkCountdown();assert.equal(h.Player.cdLeft,10);assert.equal(h.Player.cdMode,'end');
  assert.equal(h.elements['p-next-count'].textContent,'Próximo episódio em 0:10');
  const run=()=>h.intervals.get(h.Player.timers.countdown)();
- h.Player.v.paused=true;run();assert.equal(h.Player.cdLeft,10); // pausa não desconta
- h.Player.v.paused=false;h.document.hidden=true;run();assert.equal(h.Player.cdLeft,10);h.document.hidden=false;
- run();assert.equal(h.Player.cdLeft,9);
- for(let i=0;i<9;i++)run();
+ for(let i=0;i<10;i++)run();
  assert.equal(h.Player.cdLeft,0);assert.equal(h.Player.cdReady,true);
  assert.equal(h.elements['p-next-count'].textContent,'Próximo episódio pronto');assert.equal(next,0); // zerou e NÃO avançou
- run();assert.equal(next,0); // episódio ainda rolando (faltam ~110 s): segue esperando
+ run();assert.equal(next,0); // episódio ainda rolando: segue esperando
  h.Player.v.currentTime=1000;run();assert.equal(next,1); // fim real: avança
 });
-test('cancelar bloqueia nova contagem no episódio e sem próximo não há aviso',()=>{
+test('contagem exibida nunca passa do tempo restante (seek para o fim) e fim do episódio avança na hora',()=>{
+ const h=countdownHarness();h.NextEpPrefs.set(60);let next=0;h.Player.playNext=()=>{next++;h.Player.clearTimer('countdown');};
+ h.Player.v.currentTime=970;h.Player.checkCountdown(); // faltam 30 s, contagem escolhida é 60 s
+ assert.equal(h.Player.cdLeft,30);assert.equal(h.elements['p-next-count'].textContent,'Próximo episódio em 0:30');
+ const run=()=>h.intervals.get(h.Player.timers.countdown)();
+ h.Player.v.currentTime=995;run();assert.equal(h.Player.cdLeft,5); // seek para frente reduz o teto exibido
+ h.Player.v.currentTime=1000;run();assert.equal(next,1); // episódio acabou antes de zerar: avança já
+});
+test('cancelar bloqueia nova contagem no episódio, não avança no fim e sem próximo não há aviso',()=>{
  const h=countdownHarness();h.Player.v.currentTime=880;h.Player.checkCountdown();h.Player.cancelCountdown();assert.equal(h.Player.cdCancelled,true);assert.equal(h.intervals.size,0);
- h.Player.checkCountdown();assert.equal(h.intervals.size,0);h.Player.ctx.epIndex=1;h.Player.cdCancelled=false;h.Player.checkCountdown();assert.equal(h.intervals.size,0);
+ h.Player.checkCountdown();assert.equal(h.intervals.size,0);
+ let next=0;h.Player.playNext=()=>{next++;};h.Player.saveProgress=()=>{};h.Player.el={setAttribute(){}};
+ h.Player.onEnded();assert.equal(next,0); // cancelou: nem no fim avança sozinho
+ h.Player.ctx.epIndex=1;h.Player.cdCancelled=false;h.Player.checkCountdown();assert.equal(h.intervals.size,0);
 });
 test('Próximo imediato marca o episódio concluído no aviso e inicia o seguinte',()=>{
  const h=countdownHarness();h.Player.v.currentTime=880;h.Player.checkCountdown();let save,started;
  h.Player.saveProgress=(remote,completed)=>{save={remote,completed};};h.Player.start=ctx=>{started=ctx;};
  h.Player.playNext();assert.equal(save.completed,true);assert.equal(started.id,'2');assert.equal(started.epIndex,1);assert.equal(h.intervals.size,0);
+});
+test('fileiras: pede também a fileira +2 (a que espia embaixo) e descarta fila distante',()=>{
+ const h=harness();account(h);
+ const mk=(i,state)=>({kind:'cat',key:'c'+i,catId:String(i),title:'Cat '+i,count:0,items:[],state:state||'ready',focus:0,el:null});
+ h.Home.rows=[0,1,2,3,4,5].map(i=>mk(i));h.Home.rowIdx=1;
+ const asked=[];h.Home.requestRow=r=>asked.push(h.Home.rows.indexOf(r));
+ const far=mk(99,'queued');h.Home.rows.push(far);h.Home.rowQueue=[far,h.Home.rows[2]];
+ h.Home.rows[2].state='queued';
+ h.Home.renderRows();
+ assert.equal(asked.join(','),'1,2,3,0'); // atual, +1, +2 e anterior
+ assert.equal(far.state,'idle'); // longe demais: sai da fila e volta a idle
+ assert.equal(h.Home.rowQueue.length,1);assert.equal(h.Home.rowQueue[0],h.Home.rows[2]);
+});
+test('fileiras: janela de capas cobre o visível e pré-carrega à frente, inclusive em fileira vizinha sem foco',()=>{
+ const h=harness();account(h);
+ const card=i=>{const c=h.makeCard();c._want='https://img.example/'+i+'.jpg';return c;};
+ const cards=Array.from({length:30},(_,i)=>card(i));
+ const r={kind:'cat',key:'cx',title:'X',count:30,items:[],state:'ready',focus:0,el:{_track:{style:{}},_cards:cards,classList:{toggle(){}},style:{}}};
+ h.Home.positionRow(r);
+ assert.equal(cards[0]._img.src,'https://img.example/0.jpg');
+ assert.equal(cards[11]._img.src,'https://img.example/11.jpg'); // visível/parcial + 4 à frente
+ assert.equal(cards[12]._img.src,undefined); // não baixa a fileira inteira
+ r.focus=10;h.Home.positionRow(r); // off=9: libera de 7 até 20
+ assert.equal(cards[20]._img.src,'https://img.example/20.jpg');
+ assert.equal(cards[21]._img.src,undefined);
+ // Fileira vizinha pronta, nunca focada: renderRows libera as capas visíveis dela.
+ const mkRow=(i,withCards)=>({kind:'cat',key:'c'+i,catId:String(i),title:'Cat '+i,count:0,items:[],state:'ready',focus:0,
+   el:{_track:{style:{}},_cards:withCards?Array.from({length:10},(_,k)=>card(100+k)):[],classList:{toggle(){}},style:{}}});
+ h.Home.rows=[mkRow(0),mkRow(1,true),mkRow(2)];h.Home.rowIdx=0;h.Home.rowQueue=[];h.Home.requestRow=()=>{};
+ h.Home.renderRows();
+ assert.equal(h.Home.rows[1].el._cards[0]._img.src,'https://img.example/100.jpg');
+ assert.equal(h.Home.rows[1].el._cards[9]._img.src,'https://img.example/109.jpg');
+});
+test('capa baixando pulsa o placeholder e erro volta às iniciais sem pulso',()=>{
+ const h=harness();const c=h.makeCard();c._want='https://img.example/a.jpg';
+ h.setCardImg(c,c._want);
+ assert.equal(c._art.classList.contains('img-loading'),true);
+ assert.equal(c._img.style.visibility,'hidden');
+ c._img.onload();
+ assert.equal(c._art.classList.contains('img-loading'),false);
+ assert.equal(c._img.style.visibility,'visible');
+ const c2=h.makeCard();c2._want='https://img.example/b.jpg';h.setCardImg(c2,c2._want);c2._img.onerror();
+ assert.equal(c2._art.classList.contains('img-loading'),false);
+ assert.equal(c2._img.style.visibility,'hidden'); // placeholder com iniciais continua
+ const css=fs.readFileSync(__dirname+'/../app/styles.css','utf8');
+ assert.match(css,/\.cell-art\.img-loading \.cell-ph/);assert.match(css,/prefers-reduced-motion:reduce\) \{\s*\.cell-art\.img-loading/);
 });
 test('validade avisa só nos últimos cinco dias com data válida e não vencida',()=>{
  const h=harness(),now=Date.now(),info=days=>({exp_date:String((now+days*86400000)/1000)});
@@ -290,7 +393,7 @@ test('aviso agendado da conta antiga não aparece depois de trocar a conta',()=>
 
 test('base grade: Local padrão sem sessão, Premium configurado e demonstração isolada',()=>{
   const info=JSON.parse(fs.readFileSync(__dirname+'/../app/appinfo.json','utf8'));
-  assert.equal(info.id,'com.amaxsilva.aura.player'); assert.equal(info.version,'2.0.4');
+  assert.equal(info.id,'com.amaxsilva.aura.player'); assert.equal(info.version,'2.0.5');
   assert.match(source,/mispwjrqhqpplokokalr\.supabase\.co/); assert.match(source,/Ver demonstração|login-demo/);
   assert.doesNotMatch(source,/var Profiles|login-profiles/);
   const h=harness();

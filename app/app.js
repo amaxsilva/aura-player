@@ -19,7 +19,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '2.0.4';
+  var APP_VERSION = '2.0.5';
 
   // =========================================================================
   // CONFIGURAÇÃO — preencha antes de empacotar
@@ -43,7 +43,8 @@
     COMPLETE_RATIO: 0.93,                     // >= 93% assistido = concluído
     MIN_RESUME_SECONDS: 30,                   // abaixo disso não oferece "continuar"
     NEXT_EPISODE_NOTICE_SECONDS: 120, // modal aparece faltando 2 min (créditos)
-    NEXT_EPISODE_COUNTDOWN_SECONDS: 10, // contagem dentro do card: 10 s (o aviso continua 2 min antes)
+    NEXT_EPISODE_COUNTDOWN_SECONDS: 10, // contagem no modo 'Só ao terminar o episódio'
+    NEXT_EPISODE_AUTO_DEFAULT_SECONDS: 30, // padrão do próximo episódio automático (Configurações > Reprodução)
     SUPPORT_EMAIL: 'costac404@gmail.com', // Contato público de suporte e sugestões.
     SEEK_STEP: 10,
     SEARCH_DEBOUNCE_MS: 350,
@@ -2290,8 +2291,11 @@
     fav.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z" fill="currentColor"/></svg>';
     fav.setAttribute('aria-label', 'Favorito');
     try { img.decoding = 'async'; } catch (e) {}
-    img.onload = function () { this.style.visibility = 'visible'; };
-    img.onerror = function () { this.style.visibility = 'hidden'; };   // mantém o placeholder com as iniciais
+    img.onload = function () {
+      art.classList.remove('img-loading');
+      if (c._img._src && c._img._src === c._want) this.style.visibility = 'visible';
+    };
+    img.onerror = function () { art.classList.remove('img-loading'); this.style.visibility = 'hidden'; };   // mantém o placeholder com as iniciais
     img.style.visibility = 'hidden';
     prog.appendChild(bar);
     art.appendChild(ph); art.appendChild(img); art.appendChild(prog); art.appendChild(fav); art.appendChild(resume); art.appendChild(newBadge);
@@ -2302,7 +2306,10 @@
   function setCardImg(c, url) {
     if (c._img._src === url) return;
     c._img.style.visibility = 'hidden';
-    if (url) c._img.src = url; else c._img.removeAttribute('src');
+    // Pulso sutil no placeholder enquanto a capa baixa: parece "carregando",
+    // não "quebrado". Sai no onload/onerror (makeCard).
+    if (url) { c._art.classList.add('img-loading'); c._img.src = url; }
+    else { c._art.classList.remove('img-loading'); c._img.removeAttribute('src'); }
     c._img._src = url;
   }
   function paintBadges(c, it) {
@@ -2322,6 +2329,7 @@
     c._ph.textContent = mode === 'wide' ? (it.name || '') : initials(it.name);
     c._want = it.img || '';
     if (!deferImg) setCardImg(c, c._want);
+    else if (c._img._src !== c._want) c._img.style.visibility = 'hidden';   // nunca mostra a capa do item anterior
     c._img.className = (it.type === 'live' && mode !== 'wide') ? 'contain' : '';
     paintBadges(c, it);
   }
@@ -2541,6 +2549,10 @@
   //  * Voltar sempre retorna ao contexto anterior; sair do app só pelo menu.
   // =========================================================================
   var ROW_H = 410, ROW_CARD = {w: 196, h: 294}, ROW_STEP = 220, ROW_PREVIEW = 30, ROW_LEFT = 80, ROWS_W = 1800;
+  // Pré-carga de capas nas fileiras: além da janela visível, libera alguns
+  // cards à frente (e poucos atrás) para a capa já estar pronta quando o
+  // foco chega — sem baixar a fileira inteira.
+  var ROW_IMG_AHEAD = 4, ROW_IMG_BEHIND = 2;
   function fmtCount(n) { var s = String(n), out = ''; while (s.length > 3) { out = '.' + s.slice(-3) + out; s = s.slice(0, -3); } return s + out; }
   function titulos(n) { return fmtCount(n) + (n === 1 ? ' título' : ' títulos'); }
   function previewItems(items, limit) {
@@ -2857,11 +2869,24 @@
         r = this.rows[i];
         if (i < a || i > b) { if (r.el) { if (r.el.parentNode) r.el.parentNode.removeChild(r.el); r.el = null; } continue; }
         if (!r.el) { r.el = this.createRowEl(r); track.appendChild(r.el); this.fillRow(r); }
+        else if (r.state === 'ready') this.positionRow(r);   // fileira vizinha pronta: capas visíveis liberadas mesmo sem foco
         r.el.style.top = (i * ROW_H) + 'px';
         r.el.classList.toggle('current', i === this.rowIdx);
       }
       this.setTrackY();
-      for (i = this.rowIdx; i <= Math.min(this.rows.length - 1, this.rowIdx + 1); i++) this.requestRow(this.rows[i]);
+      // Descarta da fila fileiras que ficaram longe (navegação rápida): elas
+      // voltam a 'idle' e são pedidas de novo quando voltarem para perto.
+      var kept = [];
+      for (i = 0; i < this.rowQueue.length; i++) {
+        var qi = this.rows.indexOf(this.rowQueue[i]);
+        if (qi >= this.rowIdx - 1 && qi <= this.rowIdx + 2) kept.push(this.rowQueue[i]);
+        else if (this.rowQueue[i].state === 'queued') this.rowQueue[i].state = 'idle';
+      }
+      this.rowQueue = kept;
+      // Pede também a fileira +2: é a que espia parcialmente embaixo da tela.
+      // Sem o pedido ela ficava no esqueleto até receber foco, parecendo falha.
+      // A fila continua com no máximo 2 requisições, priorizando a mais próxima.
+      for (i = this.rowIdx; i <= Math.min(this.rows.length - 1, this.rowIdx + 2); i++) this.requestRow(this.rows[i]);
       if (this.rowIdx > 0) this.requestRow(this.rows[this.rowIdx - 1]);
     },
     createRowEl: function () {
@@ -2932,7 +2957,8 @@
       var off = Math.min(Math.max(0, r.focus - 1), Math.max(0, n - vis));
       var t = 'translate3d(' + (-off * ROW_STEP) + 'px,0,0)';
       r.el._track.style.webkitTransform = t; r.el._track.style.transform = t;
-      for (var k = Math.max(0, off - 1); k < Math.min(n, off + vis + 1); k++) { if (cards[k]._want !== undefined) setCardImg(cards[k], cards[k]._want); }
+      // Janela visível (vis + card parcial à direita) + pré-carga à frente/atrás.
+      for (var k = Math.max(0, off - ROW_IMG_BEHIND); k < Math.min(n, off + vis + 1 + ROW_IMG_AHEAD); k++) { if (cards[k]._want !== undefined) setCardImg(cards[k], cards[k]._want); }
     },
     onRowFocus: function (r, i) {
       var idx = this.rows.indexOf(r);
@@ -4104,11 +4130,34 @@
     }
   };
 
+  // NextEpPrefs — próximo episódio automático (Configurações > Reprodução).
+  // Valor local nesta TV (sem sincronizar): 10/30/60 = segundos de contagem
+  // no card até avançar sozinho; 'end' = só avança quando o episódio acaba.
+  var NextEpPrefs = {
+    CHOICES: [[10, '10 segundos'], [30, '30 segundos'], [60, '60 segundos'], ['end', 'Só ao terminar o episódio']],
+    get: function () {
+      var v = LS.get('next_episode_auto', null);
+      for (var i = 0; i < this.CHOICES.length; i++) if (this.CHOICES[i][0] === v) return v;
+      return CONFIG.NEXT_EPISODE_AUTO_DEFAULT_SECONDS;
+    },
+    set: function (v) {
+      for (var i = 0; i < this.CHOICES.length; i++) {
+        if (this.CHOICES[i][0] === v) { LS.set('next_episode_auto', v); return v; }
+      }
+      return this.get();
+    },
+    label: function (v) {
+      var cur = v === undefined ? this.get() : v;
+      for (var i = 0; i < this.CHOICES.length; i++) if (this.CHOICES[i][0] === cur) return this.CHOICES[i][1];
+      return this.label(CONFIG.NEXT_EPISODE_AUTO_DEFAULT_SECONDS);
+    }
+  };
+
   var Player = {
     el: null, v: null, ctx: null, state: 'idle', url: null, osdVisible: false,
     timers: {}, resumeAt: 0, lastTime: 0, lastSavedPos: -1, lastCompleted: false,
     lastLocalSave: 0, lastRemoteSave: 0, pendingSeek: null, seekCount: 0, recoverCount: 0,
-    cdLeft: 0, cdCancelled: false, liveAlt: false, zapIndex: null, numBuf: '',
+    cdLeft: 0, cdCancelled: false, cdReady: false, cdMode: null, liveAlt: false, zapIndex: null, numBuf: '',
     init: function () {
       var self = this, v;
       this.el = $('screen-player');
@@ -4172,7 +4221,7 @@
       this.teardown();
       this.ctx = ctx;
       if (ctx.type === 'movie' || ctx.type === 'episode') Store.setContinueHidden(ctx.type === 'movie' ? 'movie' : 'series', ctx.type === 'movie' ? ctx.id : ctx.seriesId, false);
-      this.liveAlt = false; this.recoverCount = 0; this.cdCancelled = false; this.zapIndex = null;
+      this.liveAlt = false; this.recoverCount = 0; this.cdCancelled = false; this.cdReady = false; this.cdMode = null; this.zapIndex = null;
       this.lastSavedPos = -1; this.lastCompleted = false; this.lastLocalSave = Date.now(); this.lastRemoteSave = Date.now();
       this.lastTime = ctx.startAt || 0;
       $('p-title').textContent = ctx.title || '';
@@ -4267,7 +4316,7 @@
       this.saveProgress(true, true);
       if (this.nextEp() && !this.cdCancelled) {
         // Episódio acabou de verdade: se o card já estava aberto, avança
-        // agora; senão, abre o card (a contagem é de 10 s e avança no fim).
+        // agora (sem esperar a contagem zerar); senão, abre o card.
         if (this.timers.countdown) this.playNext();
         else this.startCountdown();
       }
@@ -4356,10 +4405,18 @@
       var self = this, n = this.nextEp();
       if (!n) return;
       this.hideOsd();
-      // O card aparece 2 min antes do fim, mas a contagem regressiva é de
-      // 10 s: ao zerar, o card fica em "pronto" e o avanço automático só
-      // acontece quando o episódio acaba de verdade (não corta os créditos).
-      this.cdLeft = CONFIG.NEXT_EPISODE_COUNTDOWN_SECONDS;
+      // O card aparece 2 min antes do fim. A contagem é a escolhida em
+      // Configurações > Reprodução (10/30/60 s): ao zerar, avança sozinho
+      // mesmo com créditos restantes. No modo 'end' ("Só ao terminar o
+      // episódio") a contagem é de 10 s e, ao zerar, o card fica em
+      // "pronto" esperando o fim real, como antes.
+      this.cdMode = NextEpPrefs.get();
+      var remaining = (this.v.duration || 0) - (this.v.currentTime || 0);
+      if (!isFinite(remaining) || remaining < 0) remaining = 0;
+      var chosen = this.cdMode === 'end' ? CONFIG.NEXT_EPISODE_COUNTDOWN_SECONDS : this.cdMode;
+      // Seek para perto do fim / episódio curto: nunca exibe contagem maior
+      // que o tempo que realmente falta.
+      this.cdLeft = Math.min(chosen, Math.ceil(remaining));
       this.cdReady = false;
       $('p-next-name').textContent = epLabel(n) + (n.title ? ' · ' + n.title : '');
       $('p-next-count').textContent = 'Próximo episódio em ' + fmtTime(this.cdLeft);
@@ -4370,11 +4427,14 @@
         if (!self.ctx || document.hidden || Modal.open || self.state === 'error' || (self.state !== 'ended' && (self.v.paused || self.v.seeking || self.state === 'buffering' || self.state === 'loading'))) {
           $('p-next-count').textContent = self.cdReady ? 'Próximo episódio pronto' : ('Contagem pausada · ' + fmtTime(self.cdLeft)); return;
         }
-        var remaining = (self.v.duration || 0) - (self.v.currentTime || 0);
-        if (remaining <= 0 || self.state === 'ended') { self.playNext(); return; }
+        var left = (self.v.duration || 0) - (self.v.currentTime || 0);
+        if (left <= 0 || self.state === 'ended') { self.playNext(); return; }
         if (self.cdReady) return;
-        self.cdLeft = Math.max(0, self.cdLeft - 1);
-        if (self.cdLeft <= 0) { self.cdReady = true; $('p-next-count').textContent = 'Próximo episódio pronto'; }
+        self.cdLeft = Math.max(0, Math.min(self.cdLeft - 1, Math.ceil(left)));
+        if (self.cdLeft <= 0) {
+          if (self.cdMode === 'end') { self.cdReady = true; $('p-next-count').textContent = 'Próximo episódio pronto'; }
+          else self.playNext();
+        }
         else $('p-next-count').textContent = 'Próximo episódio em ' + fmtTime(self.cdLeft);
       }, 1000);
     },
@@ -4382,6 +4442,7 @@
       this.clearTimer('countdown');
       this.cdCancelled = true;
       this.cdReady = false;
+      this.cdMode = null;
       $('p-next').classList.add('hidden');
       this.showOsd(false);
       Focus.set($('p-play'));
@@ -5206,6 +5267,27 @@
       });
       st.appendChild(stb);
       c.appendChild(st);
+
+      // --- Reprodução
+      var rp = el('div', 's-card'); rp.appendChild(el('h2', '', 'Reprodução'));
+      rp.appendChild(el('p', 's-text',
+        'Próximo episódio automático: o aviso aparece faltando 2 minutos para o episódio acabar. ' +
+        'Escolha em quantos segundos ele passa sozinho para o próximo, sem esperar os créditos terminarem — ' +
+        'ou só ao terminar o episódio. Durante a contagem dá para pular na hora ou continuar assistindo. ' +
+        'Vale só nesta TV.'));
+      var rpb = el('div', 's-btns'), nextEpCur = NextEpPrefs.get();
+      NextEpPrefs.CHOICES.forEach(function (choice) {
+        var value = choice[0], selected = value === nextEpCur;
+        var b = self.btn(rpb, 's-next-ep-' + value,
+          'Próximo episódio automático: ' + choice[1] + (selected ? ' (atual)' : ''), selected, function () {
+            NextEpPrefs.set(value);
+            Toast.show('Próximo episódio automático: ' + NextEpPrefs.label());
+            self.render(true);
+          });
+        b.setAttribute('aria-label', 'Próximo episódio automático: ' + choice[1] + (selected ? ', opção atual' : ''));
+      });
+      rp.appendChild(rpb);
+      c.appendChild(rp);
 
       // --- Legendas
       var lg = el('div', 's-card'); lg.appendChild(el('h2', '', 'Legendas'));
