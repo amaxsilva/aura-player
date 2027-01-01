@@ -77,3 +77,6 @@ body.aura-navigation.and-portrait:not(.and-wide) #screen-home .aura-back-button 
   body.aura-navigation .p-top { padding:12px 16px; gap:12px; }
 }
 
+
+/* Avisos informativos não podem interceptar os controles do player. */
+body.aura-navigation .toast { pointer-events:none; }

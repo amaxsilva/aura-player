@@ -15,7 +15,7 @@ const { startMockServer, CREDS } = require('./mock-server.cjs');
 
 const E2E_DIR = __dirname;
 const REPO = path.join(E2E_DIR, '..', '..');
-const SHOTS = path.join(E2E_DIR, 'shots');
+const SHOTS = process.env.E2E_SHOTS || path.join(E2E_DIR, 'shots');
 const QA_DIR = process.env.E2E_QA_DIR || path.join(process.env.HOME, 'workspace', 'android-toolchain', 'qa');
 
 function loadPlaywright() {
@@ -215,9 +215,11 @@ async function tapSelector(page, selector, desc) {
     el.scrollIntoView({ block: 'center', inline: 'center' });
     const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
     if (r.width <= 0 || cs.display === 'none' || cs.visibility === 'hidden') return null;
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    var x=r.left+r.width/2,y=r.top+r.height/2,hit=document.elementFromPoint(x,y);
+    return {x:x,y:y,reachable:hit===el||el.contains(hit),hit:hit&&(hit.id||hit.className||hit.tagName)};
   }, selector);
   assert(box, `${desc || selector} não visível (estado=${JSON.stringify(await state(page))})`);
+  assert(box.reachable, `${desc || selector} coberto por ${box.hit}`);
   await sleep(120);
   await page.touchscreen.tap(box.x, box.y).catch(async () => { await page.mouse.click(box.x, box.y); });
   await sleep(450);

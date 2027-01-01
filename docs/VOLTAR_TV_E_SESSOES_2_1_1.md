@@ -3,6 +3,7 @@
 ## Comportamento
 
 - APK: botão Voltar no alto das telas internas, retornando pelo contexto existente. Na raiz fica oculto. No player fica no cabeçalho dos controles.
+- Avisos informativos não interceptam cliques/toques: o toast de troca de áudio não cobre a ação Legendas.
 - Web: botão de retorno preserva a History API, o contexto anterior e o uso por mouse/teclado.
 - Android TV: mantém layout horizontal, foco e controle remoto. Voltar de uma seção retorna ao Início. Esta entrega não altera a base `app/` nem os pacotes LG/Samsung.
 - Configurações → Reprodução do serviço: consulta limite simultâneo e conexões em uso (`user_info.max_connections` e `active_cons`). Não presume limite 1. Dados ausentes são diferentes de zero. O horário aparece após atualizar.
