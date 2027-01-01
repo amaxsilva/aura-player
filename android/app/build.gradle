@@ -10,8 +10,8 @@ android {
         applicationId 'com.amaxsilva.aura.player'
         minSdk 21
         targetSdk 34
-        versionCode 201
-        versionName '2.0.1'
+        versionCode 210
+        versionName '2.1.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
@@ -51,3 +51,4 @@ dependencies {
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'
     androidTestImplementation 'androidx.test:runner:1.5.2'
 }
+

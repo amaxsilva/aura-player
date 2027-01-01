@@ -1,6 +1,7 @@
 package com.amaxsilva.aura.player;
 
 import android.app.Activity;
+import android.app.PictureInPictureParams;
 import android.app.UiModeManager;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
@@ -9,6 +10,8 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Build;
+import android.util.Rational;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.InputDevice;
@@ -80,6 +83,7 @@ public class MainActivity extends Activity {
     private boolean sentCanPlay = false;
     private float subtitleScale = 1f;
     private boolean subtitleBg = true;
+    private volatile boolean pipEntering = false;
 
     /** Ponte exposta ao JavaScript como window.AuraAndroid. */
     public class Bridge {
@@ -98,6 +102,32 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean isTv() {
             return isTvDevice;
+        }
+
+        @JavascriptInterface
+        public boolean canPictureInPicture() {
+            return !isTvDevice && Build.VERSION.SDK_INT >= 26 &&
+                    getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
+        }
+
+        @JavascriptInterface
+        public boolean isPip() {
+            return pipEntering || (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode());
+        }
+
+        @JavascriptInterface
+        public void enterPip() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (!canPictureInPicture() || !jsPlayerActive || player == null) return;
+                    pipEntering = true;
+                    try {
+                        PictureInPictureParams params = new PictureInPictureParams.Builder()
+                                .setAspectRatio(new Rational(16, 9)).build();
+                        if (!enterPictureInPictureMode(params)) pipEntering = false;
+                    } catch (RuntimeException unsupported) { pipEntering = false; }
+                }
+            });
         }
 
         /** Estado real da tela de reprodução (observado no JS, não no clique). */
@@ -192,7 +222,6 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         isTvDevice = detectTvDevice();
         applyOrientationAndSystemUi();
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setBackgroundDrawableResource(android.R.color.black);
 
         root = new FrameLayout(this);
@@ -229,7 +258,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(true);
         s.setAllowContentAccess(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        s.setUserAgentString(s.getUserAgentString() + " AuraPlayerAndroid/2.0.1");
+        s.setUserAgentString(s.getUserAgentString() + " AuraPlayerAndroid/2.1.0");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -263,7 +292,7 @@ public class MainActivity extends Activity {
     // =====================================================================
     private void initPlayer() {
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
-                .setUserAgent("AuraPlayerAndroid/2.0.1")
+                .setUserAgent("AuraPlayerAndroid/2.1.0")
                 .setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(15000)
                 .setReadTimeoutMs(30000);
@@ -449,6 +478,13 @@ public class MainActivity extends Activity {
             if (error != null) {
                 o.put("errorCode", mapErrorCode(error.errorCode));
                 o.put("errorName", error.getErrorCodeName());
+                Throwable cause = error;
+                for (int depth = 0; cause != null && depth < 8; depth++, cause = cause.getCause()) {
+                    if (cause instanceof DefaultHttpDataSource.InvalidResponseCodeException) {
+                        o.put("httpStatus", ((DefaultHttpDataSource.InvalidResponseCodeException) cause).responseCode);
+                        break;
+                    }
+                }
             }
         } catch (Exception ignored) { }
         dispatch(o);
@@ -541,10 +577,15 @@ public class MainActivity extends Activity {
     }
 
     private void applyOrientationAndSystemUi() {
+        if (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode()) return;
         boolean landscape = isTvDevice || jsPlayerActive;
+        boolean wideDevice = getResources().getConfiguration().smallestScreenWidthDp >= 600;
         setRequestedOrientation(landscape
                 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+                : (wideDevice ? ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                              : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT));
+        if (isTvDevice || jsPlayerActive) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (landscape) {
             applyImmersive();
         } else {
@@ -572,9 +613,34 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        if (player != null && player.isPlaying()) player.pause();
-        if (webView != null) webView.onPause();
+        boolean pip = !isTvDevice && (pipEntering ||
+                (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode()));
+        if (!pip) {
+            if (player != null && player.isPlaying()) player.pause();
+            if (webView != null) webView.onPause();
+        }
         super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        // PiP continua visível em onPause; onStop significa que saiu da tela.
+        if (!isTvDevice && player != null && player.isPlaying()) player.pause();
+        super.onStop();
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip, Configuration config) {
+        super.onPictureInPictureModeChanged(inPip, config);
+        pipEntering = false;
+        if (webView != null) webView.setVisibility(inPip ? View.INVISIBLE : View.VISIBLE);
+        if (!inPip) applyOrientationAndSystemUi();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        applyOrientationAndSystemUi();
     }
 
     @Override
@@ -682,3 +748,4 @@ public class MainActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 }
+

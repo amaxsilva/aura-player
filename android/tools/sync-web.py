@@ -27,6 +27,14 @@ DST = ROOT / "android" / "app" / "src" / "main" / "assets" / "www"
 
 PATCHES = [
     (
+        "var APP_VERSION = '2.0.1';",
+        "var APP_VERSION = '2.1.0';",
+    ),
+    (
+        "if (!Player.v.paused) Player.v.pause();",
+        "if (!Player.v.paused && !(window.AuraAndroid && AuraAndroid.isPip && AuraAndroid.isPip())) Player.v.pause();",
+    ),
+    (
         "    var s = Math.min(w / 1920, h / 1080);",
         "    var s = 1; // Android: layout fluido, sem palco escalado (ver sync-web.py)",
     ),
@@ -34,7 +42,7 @@ PATCHES = [
         "  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);",
         "  window.__AuraApp = {Screens: Screens, Home: Home, Detail: Detail, Player: Player,\n"
         "    Settings: Settings, ProfileScreen: ProfileScreen, Modal: Modal, Focus: Focus,\n"
-        "    Store: Store, Sync: Sync, Demo: Demo, askExit: askExit, handleKey: handleKey};\n"
+        "    Store: Store, Sync: Sync, Demo: Demo, Toast: Toast, setCardImg: setCardImg, askExit: askExit, handleKey: handleKey};\n"
         "  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);",
     ),
 ]
@@ -58,7 +66,7 @@ def main() -> int:
     for f in (SRC / "assets").iterdir():
         if f.is_file():
             shutil.copy2(f, DST / "assets" / f.name)
-    for name in ("android.css", "android.js"):
+    for name in ("android.css", "android.js", "experience.css", "experience.js"):
         shutil.copy2(OVERLAY / name, DST / name)
 
     html = (SRC / "index.html").read_text(encoding="utf-8")
@@ -71,10 +79,10 @@ def main() -> int:
     html = html.replace(old_viewport, new_viewport)
     html = html.replace(
         '<link rel="stylesheet" href="styles.css">',
-        '<link rel="stylesheet" href="styles.css">\n<link rel="stylesheet" href="android.css">')
+        '<link rel="stylesheet" href="styles.css">\n<link rel="stylesheet" href="android.css">\n<link rel="stylesheet" href="experience.css">')
     html = html.replace(
         '<script src="app.js"></script>',
-        '<script src="android.js"></script>\n<script src="app.js"></script>')
+        '<script src="experience.js"></script>\n<script src="android.js"></script>\n<script src="app.js"></script>')
     (DST / "index.html").write_text(html, encoding="utf-8")
     print(f"www sincronizado em {DST}")
     return 0
@@ -82,3 +90,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

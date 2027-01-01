@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.amaxsilva.aura.player"
-    android:versionCode="201"
-    android:versionName="2.0.1">
+    android:versionCode="210"
+    android:versionName="2.1.0">
 
     <uses-sdk
         android:minSdkVersion="21"
@@ -40,6 +40,7 @@
              fora do player e landscape só durante a reprodução). -->
         <activity
             android:name=".MainActivity"
+            android:supportsPictureInPicture="true"
             android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|density|fontScale|uiMode|navigation|touchscreen"
             android:launchMode="singleTask"
@@ -57,3 +58,4 @@
         </activity>
     </application>
 </manifest>
+

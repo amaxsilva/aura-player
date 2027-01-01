@@ -1,0 +1,45 @@
+/* Só é ativado após instalar a experiência de celular/web. */
+body.aura-natural #rows-viewport {
+  overflow-y: auto; overflow-x: hidden; touch-action: pan-x pan-y;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+body.aura-natural #rows-track { transition: none !important; min-height: 100%; }
+body.aura-natural .row { opacity: 1; }
+body.aura-natural .row-cards {
+  width: calc(100% - 2 * var(--pad, 24px) / var(--card-zoom, 1));
+  height: 352px; overflow-x: auto; overflow-y: hidden;
+  touch-action: pan-x pan-y; overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch; scrollbar-width: thin;
+  transition: none !important; padding-bottom: 10px;
+}
+body.aura-natural #grid { overflow-y: auto !important; overflow-x: hidden; touch-action: pan-y; overscroll-behavior: contain; }
+body.aura-natural .vg-track { transition: none !important; }
+body.aura-natural #aura-search {
+  position: absolute; right: var(--pad, 24px); top: 16px; z-index: 15;
+  height: 44px; max-width: calc(100% - 32px); padding: 0 18px;
+  border: 1px solid rgba(62,224,197,.4); border-radius: 24px;
+  background: rgba(7,9,14,.86); color: #eef1f7;
+  font-family: inherit; font-size: 15px; font-weight: 600;
+  cursor: pointer; backdrop-filter: blur(8px);
+}
+body.aura-natural .hero-info { top: 76px; }
+body.aura-natural .cell-resume { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.aura-natural .cell-name { color: #d5dcec; }
+body.aura-natural .aura-continue .row-title { color: #3ee0c5; }
+body.aura-natural .p-ctrls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+body.aura-natural .p-ctrls .pbtn {
+  min-width: 44px; min-height: 44px; margin: 0; flex: 0 0 auto;
+  touch-action: manipulation;
+}
+body.aura-natural #p-play { min-width: 56px; min-height: 56px; }
+body.aura-natural button:focus-visible, body.aura-natural [tabindex]:focus-visible { outline: 3px solid #3ee0c5; outline-offset: 3px; }
+@media (max-width: 699px) {
+  body.aura-natural .row-count { font-size: 20px; }
+  body.aura-natural .hero-info { top: 72px; }
+  body.aura-natural #hero-plot { -webkit-line-clamp: 2; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+  body.aura-natural #p-osd .p-top { padding: 16px; }
+  body.aura-natural #p-osd .p-bottom { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.aura-natural *, body.aura-natural *::before, body.aura-natural *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }
+}

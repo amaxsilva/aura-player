@@ -233,6 +233,14 @@
     };
     var audioTracks = [], textTracks = [];
     var trackListeners = [];
+    var subtitleTimer = null;
+    function selectSubtitle(index) {
+      if (isTv()) { b.playerSelectSubtitle(index); return; }
+      // A base desmarca a faixa antiga antes de marcar a nova. Envia
+      // somente o resultado final dessa operação ao Media3.
+      clearTimeout(subtitleTimer);
+      subtitleTimer = setTimeout(function () { subtitleTimer = null; b.playerSelectSubtitle(index); }, 0);
+    }
     [audioTracks, textTracks].forEach(function (list) {
       list.addEventListener = function (ev, fn) { if (ev === 'addtrack') trackListeners.push(fn); };
       list.removeEventListener = function () {};
@@ -253,14 +261,15 @@
         Object.defineProperty(track, 'mode', {
           get: function () { return track._selected ? 'showing' : 'disabled'; },
           set: function (mode) {
-            if (mode === 'showing') b.playerSelectSubtitle(track._index);
-            else if (track._selected) b.playerSelectSubtitle(-1);
+            if (!isTv() && (mode === 'showing') === track._selected) return;
+            if (mode === 'showing') selectSubtitle(track._index);
+            else if (track._selected) selectSubtitle(-1);
           }
         });
       } else {
         Object.defineProperty(track, 'enabled', {
           get: function () { return track._selected; },
-          set: function (on) { if (on) b.playerSelectAudio(track._index); }
+          set: function (on) { if (on && (isTv() || !track._selected)) b.playerSelectAudio(track._index); }
         });
       }
       return track;
@@ -282,7 +291,7 @@
       if (typeof o.buffered === 'number') st.buffered = o.buffered;
       if (typeof o.paused === 'boolean') st.paused = o.paused;
       if (typeof o.ended === 'boolean') st.ended = o.ended;
-      if (o.errorCode) st.error = {code: o.errorCode};
+      if (o.errorCode) st.error = {code: o.errorCode, name: o.errorName || '', httpStatus: o.httpStatus || 0};
       if (o.type === 'tracks') {
         rebuildTracks(audioTracks, o.audio, 'audio');
         rebuildTracks(textTracks, o.subtitles, 'subtitles');
@@ -350,6 +359,7 @@
     });
 
     v.load = function () {
+      clearTimeout(subtitleTimer);
       if (st.src) { st.error = null; b.playerLoad(st.src); }
       else { st.position = 0; st.duration = NaN; b.playerStop(); }
     };
@@ -398,6 +408,10 @@
   // Estado do player / orientação
   // =====================================================================
   function syncPlayerState() {
+    var api = app();
+    if (!isTv() && api && api.Home && api.Home.grid && window.AuraExperience && !api._naturalInstalled) {
+      window.AuraExperience.install(api);
+    }
     var el = document.getElementById('screen-player');
     var active = !!(el && el.classList.contains('active'));
     if (active !== playerActive) {
@@ -624,6 +638,14 @@
 
   function inNativeScroll(t) {
     var n = t;
+    if (!isTv() && document.body.classList.contains('aura-natural')) {
+      while (n && n !== document.body) {
+        if (n.id === 'grid' || n.id === 'rows-viewport' ||
+            (n.classList && n.classList.contains('row-cards'))) return true;
+        n = n.parentNode;
+      }
+      n = t;
+    }
     while (n && n !== document.body) {
       if (n.id === 'cat-list' || n.id === 'd-content' ||
           n.id === 'settings-content' || n.id === 'privacy-content' ||
@@ -641,8 +663,22 @@
   document.addEventListener('touchstart', function (ev) {
     if (ev.touches.length !== 1) { drag = null; cancelLp(); return; }
     var t = ev.target;
+    var player = document.getElementById('screen-player');
+    if (!isTv() && player && player.classList.contains('active')) {
+      clearTimeout(touchHideTimer);
+      var a = app();
+      if (a && a.Player) a.Player.clearTimer('osd');
+      cancelLp();
+      drag = {x: ev.touches[0].clientX, y: ev.touches[0].clientY,
+              moved: false, playerTouch: true};
+      return;
+    }
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { drag = null; cancelLp(); return; }
-    if (inNativeScroll(t)) { drag = null; cancelLp(); return; }
+    if (inNativeScroll(t)) {
+      drag = {x: ev.touches[0].clientX, y: ev.touches[0].clientY, moved: false, nativeTouch: true};
+      startLp(t, drag.x, drag.y);
+      return;
+    }
     drag = {
       x: ev.touches[0].clientX, y: ev.touches[0].clientY,
       accX: 0, accY: 0, moved: false
@@ -653,6 +689,11 @@
   document.addEventListener('touchmove', function (ev) {
     if (!drag || ev.touches.length !== 1) return;
     var x = ev.touches[0].clientX, y = ev.touches[0].clientY;
+    if (drag.playerTouch || drag.nativeTouch) {
+      if (lp && (Math.abs(x - lp.x) > 10 || Math.abs(y - lp.y) > 10)) cancelLp();
+      if (Math.abs(x - drag.x) + Math.abs(y - drag.y) > 10) drag.moved = true;
+      return; // arrastar o vídeo não deve enviar setas/seek/zapping
+    }
     if (lp && (Math.abs(x - lp.x) > 10 || Math.abs(y - lp.y) > 10)) cancelLp();
     var dx = x - drag.x, dy = y - drag.y;
     drag.x = x; drag.y = y;
@@ -668,8 +709,44 @@
   document.addEventListener('touchend', function () {
     cancelLp();
     if (drag && drag.moved) suppressClickUntil = Date.now() + 450;
+    if (drag && drag.playerTouch) armTouchOsdHide();
     drag = null;
   }, {passive: true});
+
+  document.addEventListener('touchcancel', function () {
+    cancelLp();
+    if (drag && drag.playerTouch) armTouchOsdHide();
+    drag = null;
+  }, {passive: true});
+
+  // No celular, tocar no vídeo controla só a visibilidade do OSD.
+  // Enter pertence ao controle remoto: reutilizá-lo aqui repete a ação
+  // do último botão focado (pausa, legenda, seek...).
+  var touchHideTimer = null;
+  function armTouchOsdHide() {
+    clearTimeout(touchHideTimer);
+    touchHideTimer = null;
+    if (isTv()) return;
+    var a = app();
+    var player = document.getElementById('screen-player');
+    if (!a || !a.Player || !player || !player.classList.contains('active')) return;
+    a.Player.clearTimer('osd');
+    if ((a.Modal && a.Modal.open) || !a.Player.osdVisible) return;
+    var next = document.getElementById('p-next');
+    var error = document.getElementById('p-error');
+    if ((next && !next.classList.contains('hidden')) ||
+        (error && !error.classList.contains('hidden'))) return;
+    var ctx = a.Player.ctx;
+    touchHideTimer = setTimeout(function () {
+      touchHideTimer = null;
+      if (isTv() || !player.classList.contains('active') || a.Player.ctx !== ctx ||
+          (a.Modal && a.Modal.open) ||
+          (next && !next.classList.contains('hidden')) ||
+          (error && !error.classList.contains('hidden'))) return;
+      // Pode esconder também pausado; o próximo toque só revela os controles.
+      a.Player.hideOsd();
+    }, 5000);
+  }
 
   document.addEventListener('click', function (ev) {
     if (Date.now() < suppressClickUntil) {
@@ -679,11 +756,37 @@
     }
     var player = document.getElementById('screen-player');
     if (!player || !player.classList.contains('active')) return;
+    var a = app();
+    if (!isTv()) {
+      if (!a || !a.Player || (a.Modal && a.Modal.open) || !player.contains(ev.target)) return;
+      var next = document.getElementById('p-next');
+      var error = document.getElementById('p-error');
+      if ((next && !next.classList.contains('hidden')) ||
+          (error && !error.classList.contains('hidden'))) return;
+    }
     var t = ev.target;
     while (t && t !== player) {
-      if (t.classList && t.classList.contains('focusable')) return;
+      if ((t.classList && t.classList.contains('focusable')) ||
+          /^(INPUT|BUTTON|SELECT|TEXTAREA|A)$/.test(t.tagName)) return;
       t = t.parentNode;
     }
-    sendKey(13);
+    if (isTv()) { sendKey(13); return; }
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    clearTimeout(touchHideTimer);
+    if (a.Player.osdVisible) a.Player.hideOsd();
+    else { a.Player.showOsd(true); armTouchOsdHide(); }
   }, true);
+
+  // Executa depois da ação da base, inclusive ao escolher uma legenda/áudio.
+  // Não depende do keydown, pois um clique direto não passa pelo controle remoto.
+  document.addEventListener('click', function (ev) {
+    if (isTv()) return;
+    var player = document.getElementById('screen-player');
+    var modal = document.getElementById('modal');
+    if (!player || !player.classList.contains('active')) return;
+    if (!player.contains(ev.target) && !(modal && modal.contains(ev.target))) return;
+    setTimeout(armTouchOsdHide, 0);
+  }, false);
 })();
+

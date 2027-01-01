@@ -547,6 +547,41 @@ function playerFlows(ctx) {
       'botão Assistir');
   };
   return [
+    ['toque-player-fundo-sem-repetir', async () => {
+      await openMovie('Filme Alfa Mock');
+      await tapSelector(page, '[data-fid="d-play"]', 'Assistir para regressão de toque');
+      await assertPlaying(page, '/movie/', 'regressão de toque');
+      await page.setViewportSize({width: 844, height: 390});
+      await sleep(400);
+      await ensureOsd(page);
+      await tapSelector(page, '#p-play', 'Pausar para regressão');
+      const pauses = (await nativeCalls(page, 'playerPause')).length;
+      const plays = (await nativeCalls(page, 'playerPlay')).length;
+      const surface = async () => { await page.touchscreen.tap(420, 120); await sleep(120); };
+      await surface(); await surface();
+      assert((await state(page)).native.paused, 'fundo não pode retomar o vídeo pausado');
+      assert((await nativeCalls(page, 'playerPause')).length === pauses, 'fundo não pode repetir pausa');
+      assert((await nativeCalls(page, 'playerPlay')).length === plays, 'fundo não pode chamar play');
+      await sleep(5200);
+      assert(!(await state(page)).osdVisible, 'OSD deve sumir também em pausa');
+      await surface();
+      await tapSelector(page, '#p-play', 'Retomar para testar avanço');
+      await tapSelector(page, '#p-ff', 'Avançar para regressão');
+      await sleep(1000);
+      const seeks = (await nativeCalls(page, 'playerSeek')).length;
+      await surface(); await surface(); await sleep(900);
+      assert((await nativeCalls(page, 'playerSeek')).length === seeks, 'fundo não pode repetir avanço');
+      await ensureOsd(page);
+      await tapSelector(page, '#p-subs', 'Legendas para regressão');
+      await waitState(page, x => x.modalOpen, 'menu de legendas');
+      await sleep(5200);
+      assert((await state(page)).modalOpen, 'timer não pode fechar seleção de legenda');
+      await tapLabel(page, 'Desativadas', {prefer:'modal'});
+      await surface(); await surface();
+      assert(!(await state(page)).modalOpen, 'fundo não pode reabrir legenda');
+      await back(page);
+      await page.setViewportSize({width: 412, height: 915});
+    }],
     ['reproduzir-filme-pausar-seek-voltar', async () => {
       await openMovie('Filme Alfa Mock');
       await page.evaluate(() => window.__E2E_NATIVE__ && window.__E2E_NATIVE__.clear());
@@ -588,18 +623,25 @@ function playerFlows(ctx) {
       soft(trackBtns.length === 2,
         `botões Áudio/Legendas deveriam aparecer com faixas do stub; visíveis=${trackBtns.join(',') || 'nenhum'}`);
       if (trackBtns.includes('p-audio')) {
+        const audioLabel = await page.evaluate(() => {
+          const tracks = window.__AuraApp.Player.v.audioTracks;
+          return tracks[1] && tracks[1].enabled ? 'Português' : 'Inglês';
+        });
         await tapSelector(page, '#p-audio', 'botão Áudio');
         await waitState(page, (x) => x.modalOpen, 'menu de áudio abrir');
-        await tapLabel(page, 'Inglês', { prefer: 'modal' });
+        await tapLabel(page, audioLabel, { prefer: 'modal' });
         await waitFor(page, async () => (await nativeCalls(page, 'playerSelectAudio')).length > 0 || null,
           'playerSelectAudio chamado');
       }
       if (trackBtns.includes('p-subs')) {
+        const subtitleLabel = await page.evaluate(() => {
+          const tracks = window.__AuraApp.Player.subTracks();
+          return tracks.some(t => t.mode === 'showing') ? 'Desativadas' : 'Português';
+        });
         await ensureOsd(page);
         await tapSelector(page, '#p-subs', 'botão Legendas');
         await waitState(page, (x) => x.modalOpen, 'menu de legendas abrir');
-        await tapLabel(page, 'Desativadas', { prefer: 'modal' }).catch(() =>
-          tapLabel(page, 'Inglês', { prefer: 'modal' }));
+        await tapLabel(page, subtitleLabel, { prefer: 'modal' });
         await waitFor(page, async () => (await nativeCalls(page, 'playerSelectSubtitle')).length > 0 || null,
           'playerSelectSubtitle chamado');
       }
@@ -1247,9 +1289,9 @@ function v6Flows(ctx) {
           `rótulos do menu não deveriam mudar APÓS o arraste lateral; depois=${JSON.stringify(afterH)}`);
         const scrolled = await page.evaluate(() => {
           const a = window.__AuraApp;
-          return { top: a.Home.grid.top, focus: a.Home.grid.focus };
+          return { top: a.Home.grid.top, focus: a.Home.grid.focus, pixels: a.Home.grid.root.scrollTop };
         });
-        assert(scrolled.top > 0 || scrolled.focus > 0,
+        assert(scrolled.top > 0 || scrolled.focus > 0 || scrolled.pixels > 0,
           `a grade deveria ter rolado com o arraste; ${JSON.stringify(scrolled)}`);
         await checkMenuGeometry(page, NARROW_MENU, 'menu após arrastes reais');
         await shot(page, '15-v6-menu-arraste-real');
@@ -1315,7 +1357,8 @@ function v7Flows(ctx) {
       const target = cards.length - 1;
       a.Home.onRowFocus(row, target);
       a.Focus.set(cards[target], { noScroll: true });
-      return { n: cards.length, target, transform: row.el._track.style.transform };
+      return { n: cards.length, target, transform: row.el._track.style.transform,
+        native: document.body.classList.contains('aura-natural'), scrollLeft: row.el._track.scrollLeft };
     });
     assert(res.n >= 2, `${ctxMsg}: fileira deveria ter ao menos 2 cards; n=${res.n}`);
     await sleep(400); // transição do transform (.row-cards, 0.2s)
@@ -1327,7 +1370,8 @@ function v7Flows(ctx) {
     }, res.target);
     assert(geo.left >= -1 && geo.right <= geo.vw + 1,
       `${ctxMsg}: último card cortado — left ${geo.left}px right ${geo.right}px viewport ${geo.vw}px`);
-    assert(res.transform !== 'translate3d(0px, 0px, 0px)' && res.transform !== 'translate3d(0,0,0)',
+    assert(res.native ? res.scrollLeft > 0 :
+      (res.transform !== 'translate3d(0px, 0px, 0px)' && res.transform !== 'translate3d(0,0,0)'),
       `${ctxMsg}: fileira deveria ter rolado p/ o último card; transform=${res.transform}`);
     return geo;
   };
@@ -1475,3 +1519,4 @@ async function main() {
 }
 
 main().catch((e) => { console.error('SETUP FALHOU:', e); process.exit(2); });
+
