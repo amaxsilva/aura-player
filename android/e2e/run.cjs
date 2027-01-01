@@ -326,6 +326,95 @@ async function ensureHome(page) {
 const NARROW_MENU = ['Início', 'Filmes', 'Séries', 'TV ao vivo', 'Mais'];
 const WIDE_MENU = ['Início', 'Buscar', 'Filmes', 'Séries', 'TV ao vivo', 'Favoritos', 'Configurações'];
 
+function controlFlows(ctx) {
+  const {browser,origin,external}=ctx;
+  return [['voltar-visivel-e-conexoes-celular-tv',async()=>{
+    for (const [width,height,tv] of [[412,915,false],[1280,720,true],[1920,1080,true]]) {
+      const {context,page}=await seededPage(browser,origin,{width,height},{external,mobile:!tv,tv});
+      try {
+        await waitFor(page,()=>page.evaluate(()=>!!document.getElementById('aura-back')),'botão Voltar criado');
+        assert(await page.locator('#aura-back').evaluate(e=>e.classList.contains('hidden')),'raiz sem tela anterior deve ocultar Voltar');
+        await tapLabel(page,'Filmes',{prefer:'menu'});
+        await waitFor(page,()=>page.evaluate(()=>!document.getElementById('aura-back').classList.contains('hidden')),'Voltar visível na seção');
+        const b=await page.locator('#aura-back').boundingBox().catch(()=>null);
+        if (b) assert(b.y>=0 && b.x>=0 && b.x+b.width<=width+1,'Voltar deve caber no topo');
+        await page.locator('#aura-back').click();
+        await waitState(page,x=>x.section==='home','Voltar da seção para Início');
+        await tapLabel(page,'Filmes',{prefer:'menu'});
+        await waitFor(page,async()=> (await gridNames(page)).includes('Filme Alfa Mock') || null,'filme para testar retorno');
+        await tapCard(page,'Filme Alfa Mock');
+        await waitState(page,x=>x.screen==='screen-detail','detalhe');
+        await page.locator('#aura-back').focus(); await page.keyboard.press('Enter');
+        await waitState(page,x=>x.screen==='screen-home' && x.section==='movie','Voltar deve retornar à seção anterior');
+        await tapCard(page,'Filme Alfa Mock');
+        await waitState(page,x=>x.screen==='screen-detail','detalhe antes do player');
+        await tapSelector(page,'[data-fid="d-play"]','Assistir para conferir Voltar no topo');
+        await assertPlaying(page,'/movie/','player com Voltar no topo');
+        await ensureOsd(page);
+        assert(await page.locator('#p-back').evaluate(e=>!!e.closest('.p-top')),'Voltar do player deve ficar no cabeçalho');
+        await page.locator('#p-back').click();
+        await waitState(page,x=>x.screen==='screen-detail','Voltar do player para os detalhes');
+        await page.locator('#aura-back').click();
+        await waitState(page,x=>x.screen==='screen-home','Voltar dos detalhes para a lista');
+        await page.evaluate(()=>window.__AuraApp.Screens.show('settings'));
+        await page.waitForSelector('#aura-connection-status');
+        const text=await page.locator('#aura-connection-status').textContent();
+        assert(text.includes('Limite simultâneo: 2') && text.includes('Em uso: 0'),'limite vem do servidor fictício, sem supor 1');
+        await page.locator('[data-fid="connections-refresh"]').click();
+        await page.waitForFunction(()=>document.getElementById('aura-connection-status').textContent.includes('Consultado às'));
+        await page.locator('#aura-back').click();
+        await waitState(page,x=>x.screen==='screen-home','Voltar de Configurações');
+      } finally {await context.close();}
+    }
+  }]];
+}
+
+function remotePlaybackFlows(ctx) {
+  const {browser,origin,external}=ctx;
+  return [['transferencia-conta-compartilhada-perfis-distintos',async()=>{
+    const {PGlite}=require('@electric-sql/pglite');
+    const db=new PGlite();
+    const user='11111111-1111-4111-8111-111111111111';
+    await db.exec(`create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key);insert into auth.users values('${user}');create function auth.uid() returns uuid language sql as $$select '${user}'::uuid$$;`);
+    await db.exec(fs.readFileSync(path.join(REPO,'supabase-premium/007_playback_coordination.sql'),'utf8'));
+    const clients=[];let events=[];
+    try {
+      for(const [index,profile] of ['Max','Namorado'].entries()) {
+        const c=await seededPage(browser,origin,index===0?{width:412,height:915}:{width:1920,height:1080},{external,mobile:index===0,tv:index===1});
+        clients.push(c);
+        await c.page.exposeFunction('__playbackRpcMock',async(p)=>{
+          const r=await db.query('select public.aura_playback_control($1,$2,$3,$4,$5,$6,$7) r',[p.p_source_id,p.p_device_id,p.p_session_id,p.p_device_name,p.p_platform,p.p_profile,p.p_action]);
+          events.push({client:index,action:p.p_action,state:r.rows[0].r.state});return r.rows[0].r;
+        });
+        await c.page.evaluate(({index,profile,user})=>{
+          var a=window.__AuraApp;a.Sync.session={user:{id:user}};a.Sync.hasSession=()=>true;a.Sync.isPremium=()=>true;
+          a.Sync.deviceKey='device-'+index;a.Sync.deviceName=()=>index===0?'Celular Max':'TV Sala';
+          a.Sync.rest=(_,__,p)=>window.__playbackRpcMock(p);a.ViewerProfiles.current=()=>({name:profile});
+          a.Xtream.userInfo.max_connections='1';
+        },{index,profile,user});
+      }
+      const [a,b]=clients.map(c=>c.page);
+      async function open(page){
+        await page.evaluate(()=>window.__AuraApp.Screens.show('player',{type:'movie',id:101,ext:'mp4',title:'Filme Mock'}));
+      }
+      await open(a);await assertPlaying(a,'/movie/','primeiro aparelho');
+      await open(b);
+      await waitState(b,s=>s.modalOpen && /outro aparelho/.test(s.modalTitle),'conflito identifica outro aparelho');
+      assert((await b.locator('#modal-text').textContent()).includes('Perfil Max'),'deve identificar perfil distinto na mesma conta');
+      assert((await nativeCalls(b,'playerLoad')).length===0,'segundo aparelho não inicia enquanto ocupado');
+      await tapLabel(b,'Assistir neste aparelho',{prefer:'modal'});
+      await waitState(a,s=>s.screen!=='screen-player' && !s.native.url,'primeiro aparelho encerra antes da transferência',14000);
+      await assertPlaying(b,'/movie/','segundo aparelho após transferência');
+      const release=events.findIndex(e=>e.client===0 && e.action==='release');
+      const owns=events.findIndex(e=>e.client===1 && e.state==='owned');
+      assert(release>=0 && owns>release,'novo dono só recebe a sessão após ACK de liberação');
+      await b.evaluate(()=>window.__AuraApp.Player.close());
+      assert((await a.evaluate(()=>window.__E2E_NATIVE__.handlerErrors)).length===0,'sem erros na ponte A');
+      assert((await b.evaluate(()=>window.__E2E_NATIVE__.handlerErrors)).length===0,'sem erros na ponte B');
+    } finally {for(const c of clients)await c.context.close();await db.close();}
+  }]];
+}
+
 function mainFlows(ctx) {
   const { page, origin } = ctx;
   return [
@@ -1477,7 +1566,7 @@ async function main() {
     await waitFor(page, () => page.evaluate(() =>
       document.getElementById('boot').classList.contains('hidden')), 'boot inicial');
     const ctx = { page, browser, origin: mock.origin, external };
-    const flows = [...mainFlows(ctx), ...playerFlows(ctx), ...wideFlows(ctx), ...v5Flows(ctx), ...v6Flows(ctx), ...v7Flows(ctx)]
+    const flows = [...controlFlows(ctx), ...remotePlaybackFlows(ctx), ...mainFlows(ctx), ...playerFlows(ctx), ...wideFlows(ctx), ...v5Flows(ctx), ...v6Flows(ctx), ...v7Flows(ctx)]
       .filter(([name]) => !process.env.E2E_ONLY || name.includes(process.env.E2E_ONLY));
     for (const [name, fn] of flows) {
       currentNotes = [];
@@ -1519,4 +1608,5 @@ async function main() {
 }
 
 main().catch((e) => { console.error('SETUP FALHOU:', e); process.exit(2); });
+
 

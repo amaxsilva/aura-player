@@ -409,6 +409,10 @@
   // =====================================================================
   function syncPlayerState() {
     var api = app();
+    if (api && api.Home && api.Home.grid && window.AuraExperience) {
+      window.AuraExperience.installNavigation(api, {tv:isTv()});
+      api.refreshNavigation();
+    }
     if (!isTv() && api && api.Home && api.Home.grid && window.AuraExperience && !api._naturalInstalled) {
       window.AuraExperience.install(api);
     }
@@ -789,4 +793,5 @@
     setTimeout(armTouchOsdHide, 0);
   }, false);
 })();
+
 

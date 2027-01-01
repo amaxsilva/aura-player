@@ -43,3 +43,37 @@ body.aura-natural button:focus-visible, body.aura-natural [tabindex]:focus-visib
 @media (prefers-reduced-motion: reduce) {
   body.aura-natural *, body.aura-natural *::before, body.aura-natural *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }
 }
+
+/* Barra Voltar explícita em celular, navegador e Android TV. */
+body.aura-navigation .aura-back-button {
+  position:absolute; top:16px; left:var(--pad, 24px); z-index:70;
+  display:inline-flex; align-items:center; min-height:44px; padding:0 18px;
+  border:1px solid rgba(62,224,197,.5); border-radius:24px;
+  background:rgba(10,14,22,.94); color:#eef1f7;
+  font-family:inherit; font-size:16px; font-weight:700; cursor:pointer;
+}
+body.aura-navigation .aura-back-button.hidden { display:none; }
+body.aura-navigation .aura-back-button.focused,
+body.aura-navigation .aura-back-button:focus-visible { outline:3px solid #3ee0c5; outline-offset:3px; }
+body.aura-navigation #screen-home .aura-back-button { left:calc(var(--rail-w, 96px) + var(--pad, 24px)); }
+body.aura-navigation #screen-home.aura-has-back #browse-view { top:72px; height:calc(100% - 72px); }
+body.aura-navigation #d-content,
+body.aura-navigation #settings-content,
+body.aura-navigation #privacy-content { padding-top:88px; }
+body.aura-navigation .p-top { display:flex; align-items:flex-start; gap:16px; padding:16px 24px; }
+body.aura-navigation #p-back {
+  position:static; flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+  height:44px; min-width:44px; margin:0; padding:0 16px; font-size:16px; line-height:1;
+}
+body.aura-navigation .aura-player-titles { min-width:0; flex:1; }
+body.aura-navigation .aura-player-titles #p-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+body.aura-navigation #aura-connection-status .s-text { line-height:1.55; white-space:normal; margin-bottom:14px; }
+body.aura-navigation #aura-connection-status .btn { min-height:44px; font-family:inherit; cursor:pointer; }
+body.aura-navigation.and-tv .aura-back-button,
+body.aura-navigation.and-tv #p-back { height:60px; min-width:110px; font-size:24px; padding:0 24px; }
+body.aura-navigation.and-portrait:not(.and-wide) #screen-home .aura-back-button { left:var(--pad, 16px); }
+@media (max-width:699px) {
+  body.aura-navigation #screen-home #nav-back { left:16px; }
+  body.aura-navigation .p-top { padding:12px 16px; gap:12px; }
+}
+
