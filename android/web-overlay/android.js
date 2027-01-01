@@ -641,6 +641,16 @@
   document.addEventListener('touchstart', function (ev) {
     if (ev.touches.length !== 1) { drag = null; cancelLp(); return; }
     var t = ev.target;
+    var player = document.getElementById('screen-player');
+    if (!isTv() && player && player.classList.contains('active')) {
+      clearTimeout(touchHideTimer);
+      var a = app();
+      if (a && a.Player) a.Player.clearTimer('osd');
+      cancelLp();
+      drag = {x: ev.touches[0].clientX, y: ev.touches[0].clientY,
+              moved: false, playerTouch: true};
+      return;
+    }
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) { drag = null; cancelLp(); return; }
     if (inNativeScroll(t)) { drag = null; cancelLp(); return; }
     drag = {
@@ -653,6 +663,10 @@
   document.addEventListener('touchmove', function (ev) {
     if (!drag || ev.touches.length !== 1) return;
     var x = ev.touches[0].clientX, y = ev.touches[0].clientY;
+    if (drag.playerTouch) {
+      if (Math.abs(x - drag.x) + Math.abs(y - drag.y) > 10) drag.moved = true;
+      return; // arrastar o vídeo não deve enviar setas/seek/zapping
+    }
     if (lp && (Math.abs(x - lp.x) > 10 || Math.abs(y - lp.y) > 10)) cancelLp();
     var dx = x - drag.x, dy = y - drag.y;
     drag.x = x; drag.y = y;
@@ -668,8 +682,44 @@
   document.addEventListener('touchend', function () {
     cancelLp();
     if (drag && drag.moved) suppressClickUntil = Date.now() + 450;
+    if (drag && drag.playerTouch) armTouchOsdHide();
     drag = null;
   }, {passive: true});
+
+  document.addEventListener('touchcancel', function () {
+    cancelLp();
+    if (drag && drag.playerTouch) armTouchOsdHide();
+    drag = null;
+  }, {passive: true});
+
+  // No celular, tocar no vídeo controla só a visibilidade do OSD.
+  // Enter pertence ao controle remoto: reutilizá-lo aqui repete a ação
+  // do último botão focado (pausa, legenda, seek...).
+  var touchHideTimer = null;
+  function armTouchOsdHide() {
+    clearTimeout(touchHideTimer);
+    touchHideTimer = null;
+    if (isTv()) return;
+    var a = app();
+    var player = document.getElementById('screen-player');
+    if (!a || !a.Player || !player || !player.classList.contains('active')) return;
+    a.Player.clearTimer('osd');
+    if ((a.Modal && a.Modal.open) || !a.Player.osdVisible) return;
+    var next = document.getElementById('p-next');
+    var error = document.getElementById('p-error');
+    if ((next && !next.classList.contains('hidden')) ||
+        (error && !error.classList.contains('hidden'))) return;
+    var ctx = a.Player.ctx;
+    touchHideTimer = setTimeout(function () {
+      touchHideTimer = null;
+      if (isTv() || !player.classList.contains('active') || a.Player.ctx !== ctx ||
+          (a.Modal && a.Modal.open) ||
+          (next && !next.classList.contains('hidden')) ||
+          (error && !error.classList.contains('hidden'))) return;
+      // Pode esconder também pausado; o próximo toque só revela os controles.
+      a.Player.hideOsd();
+    }, 5000);
+  }
 
   document.addEventListener('click', function (ev) {
     if (Date.now() < suppressClickUntil) {
@@ -679,11 +729,36 @@
     }
     var player = document.getElementById('screen-player');
     if (!player || !player.classList.contains('active')) return;
+    var a = app();
+    if (!isTv()) {
+      if (!a || !a.Player || (a.Modal && a.Modal.open) || !player.contains(ev.target)) return;
+      var next = document.getElementById('p-next');
+      var error = document.getElementById('p-error');
+      if ((next && !next.classList.contains('hidden')) ||
+          (error && !error.classList.contains('hidden'))) return;
+    }
     var t = ev.target;
     while (t && t !== player) {
       if (t.classList && t.classList.contains('focusable')) return;
       t = t.parentNode;
     }
-    sendKey(13);
+    if (isTv()) { sendKey(13); return; }
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    clearTimeout(touchHideTimer);
+    if (a.Player.osdVisible) a.Player.hideOsd();
+    else { a.Player.showOsd(true); armTouchOsdHide(); }
   }, true);
+
+  // Executa depois da ação da base, inclusive ao escolher uma legenda/áudio.
+  // Não depende do keydown, pois um clique direto não passa pelo controle remoto.
+  document.addEventListener('click', function (ev) {
+    if (isTv()) return;
+    var player = document.getElementById('screen-player');
+    var modal = document.getElementById('modal');
+    if (!player || !player.classList.contains('active')) return;
+    if (!player.contains(ev.target) && !(modal && modal.contains(ev.target))) return;
+    setTimeout(armTouchOsdHide, 0);
+  }, false);
 })();
+
