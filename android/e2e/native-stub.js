@@ -84,6 +84,18 @@
     failNextLoads: 0,
     failErrorCode: 4,
     state: state,
+    rebuffer: function (ms) {
+      var url = state.url;
+      var resume = !state.paused;
+      state.playing = false; state.paused = true;
+      emit('waiting'); emit('state');
+      setTimeout(function () {
+        if (state.url !== url) return;
+        state.paused = !resume; state.playing = resume;
+        if (resume) { startTimer(); emit('playing'); }
+        emit('state');
+      }, ms || 1000);
+    },
     emitError: function (code) {
       state.paused = true; state.playing = false; stopTimer();
       emit('error', { errorCode: code || 4 });
@@ -169,3 +181,4 @@
     }
   };
 })();
+

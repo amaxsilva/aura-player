@@ -43,7 +43,7 @@ function setup(tv = false) {
     addEventListener(type, fn, options) {
       (listeners[type] ||= []).push({fn, capture: options === true});
     }};
-  vm.runInNewContext('var drag = null, suppressClickUntil = 0;\n' + code, {
+  vm.runInNewContext('var drag = null, lp = null, suppressClickUntil = 0;\n' + code, {
     document, isTv: () => tv, app: () => a,
     Date: {now: () => now},
     setTimeout(fn, delay) {const id = ++seq; timers.set(id, {at: now + delay, fn}); return id;},
