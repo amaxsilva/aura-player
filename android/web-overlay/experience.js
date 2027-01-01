@@ -2,6 +2,145 @@
 (function (global) {
   'use strict';
   function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+  function connectionInfo(ui) {
+    ui = ui || {};
+    function count(value, positive) {
+      if (value === undefined || value === null || !/^\d+$/.test(String(value))) return null;
+      var n = Number(value);
+      return isFinite(n) && (!positive || n > 0) ? n : null;
+    }
+    return {limit: count(ui.max_connections, true), active: count(ui.active_cons, false)};
+  }
+  function installNavigation(api, options) {
+    options = options || {};
+    if (api._navigationInstalled) return;
+    api._navigationInstalled = true;
+    var control = global.AuraPlaybackControl && global.AuraPlaybackControl.install(api, {platform:options.web?'web':options.tv?'android-tv':'android'});
+    var doc = global.document, S = api.Screens, H = api.Home, F = api.Focus;
+    doc.body.classList.add('aura-navigation');
+    var back = options.web ? doc.getElementById('nav-back') : doc.createElement('button');
+    if (!options.web) {
+      back.id = 'aura-back'; back.type = 'button'; back.className = 'aura-back-button focusable hidden';
+      back.textContent = '‹ Voltar'; back.setAttribute('aria-label', 'Voltar à tela anterior');
+      back.setAttribute('data-fid', 'aura-back'); back.setAttribute('data-zone', 'nav');
+      back._action = function () {
+        var top = S.top();
+        // A seção é uma camada da Home, não uma tela na pilha. Na TV,
+        // Escape com foco no menu significa sair; o botão visível deve
+        // voltar da seção para o contexto anterior, sem abrir esse modal.
+        if (top && top.name === 'home') {
+          if (H.globalSearch) H.closeGlobalSearch();
+          else if (H.browseFromRows) H.closeBrowse();
+          else if (H.section !== 'home') H.setSection('home', true);
+          api.refreshNavigation();
+          return;
+        }
+        var e = new KeyboardEvent('keydown', {bubbles:true, cancelable:true});
+        Object.defineProperty(e, 'keyCode', {value:27});
+        Object.defineProperty(e, 'which', {value:27}); doc.dispatchEvent(e);
+      };
+      back.addEventListener('click', function (e) { e.stopPropagation(); back._action(); });
+      back.addEventListener('focus', function () { F.set(back, {noScroll:true}); });
+    }
+    if (back) global.addEventListener('keydown', function (e) {
+      if (e.target === back && !back.classList.contains('hidden') && !(api.Modal && api.Modal.open) &&
+          (e.key === 'Enter' || e.key === ' ' || e.keyCode === 13 || e.keyCode === 32)) {
+        e.preventDefault(); e.stopImmediatePropagation(); back._action();
+      }
+    }, true);
+    api.refreshNavigation = function () {
+      if (options.web) return; // a web mantém sua pilha History API existente
+      var top = S.top(), name = top && top.name;
+      var show = !!top && !(api.Modal && api.Modal.open) && name !== 'login' && name !== 'player' && name !== 'trial';
+      if (name === 'home' && H.section === 'home' && H.view === 'rows' && !H.globalSearch) show = false;
+      if (top && top.el && back.parentNode !== top.el) top.el.appendChild(back);
+      if (back.classList.contains('hidden') === show) back.classList.toggle('hidden', !show);
+      var homeBack = show && name === 'home';
+      if (H.el && H.el.classList.contains('aura-has-back') !== homeBack) H.el.classList.toggle('aura-has-back', homeBack);
+    };
+    if (!options.web) {
+      var observer = new MutationObserver(api.refreshNavigation);
+      Array.prototype.forEach.call(doc.querySelectorAll('.screen'), function (screen) {
+        observer.observe(screen, {attributes:true, attributeFilter:['class']});
+      });
+      var modal = doc.getElementById('modal');
+      if (modal) observer.observe(modal, {attributes:true, attributeFilter:['class']});
+      api.refreshNavigation();
+    }
+    var playerBack = doc.getElementById('p-back'), heading = doc.querySelector('#p-osd .p-top');
+    if (playerBack && heading) {
+      heading.insertBefore(playerBack, heading.firstChild);
+      var titles = doc.createElement('div'); titles.className = 'aura-player-titles';
+      ['p-title','p-sub'].forEach(function (id) { var e = doc.getElementById(id); if (e) titles.appendChild(e); });
+      heading.appendChild(titles);
+    }
+    if (api.Settings && api.Xtream) {
+      var original = api.Settings.render;
+      api.Settings.render = function () {
+        var result = original.apply(this, arguments), root = doc.getElementById('settings-content');
+        if (!root || !api.Xtream.creds || (api.Demo && api.Demo.active) || doc.getElementById('aura-connection-status')) return result;
+        var card = doc.createElement('section'); card.className = 's-card'; card.id = 'aura-connection-status';
+        var title = doc.createElement('h2'); title.textContent = 'Reprodução do serviço'; card.appendChild(title);
+        var text = doc.createElement('p'); text.className = 's-text'; text.setAttribute('role','status'); card.appendChild(text);
+        var note = doc.createElement('p'); note.className = 's-text';
+        note.textContent = 'O limite é definido pelo seu provedor. A consulta informa a quantidade de conexões, sem identificar qual aparelho está reproduzindo.';
+        card.appendChild(note);
+        var button = doc.createElement('button'); button.type = 'button'; button.className = 'btn focusable';
+        button.setAttribute('data-fid','connections-refresh'); button.textContent = 'Atualizar conexões';
+        function paint(fresh) {
+          var c = connectionInfo(api.Xtream.userInfo);
+          text.textContent = 'Limite simultâneo: ' + (c.limit === null ? 'não informado' : c.limit) +
+            ' · Em uso: ' + (c.active === null ? 'não informado' : c.active) +
+            (fresh ? ' · Consultado às ' + new Date().toLocaleTimeString() : ' · Dados da última consulta ao serviço');
+        }
+        button._action = function () {
+          if (button.disabled) return;
+          button.disabled = true; button.textContent = 'Consultando…';
+          api.Xtream.authenticate(api.Xtream.creds).then(function (ui) {
+            api.Xtream.userInfo = ui; paint(true);
+          }, function () { text.textContent = 'Não foi possível atualizar as conexões. Tente novamente.'; })
+            .then(function () { button.disabled = false; button.textContent = 'Atualizar conexões'; });
+        };
+        button.addEventListener('click', function (e) { e.stopPropagation(); button._action(); });
+        button.addEventListener('focus', function () { F.set(button, {noScroll:true}); });
+        card.appendChild(button);
+        if (control) {
+          var status = doc.createElement('p'); status.className = 's-text'; status.setAttribute('role','status');
+          status.textContent = 'Consulte a reprodução nas versões atualizadas do Aura desta conta. Perfis compartilham o limite do serviço.';
+          card.appendChild(status);
+          function actionButton(label, id, fn) {
+            var b=doc.createElement('button'); b.type='button'; b.className='btn focusable'; b.textContent=label;
+            b.setAttribute('data-fid',id); b._action=function(){if(!b.disabled)fn(b);};
+            b.addEventListener('click',function(e){e.stopPropagation();b._action();});
+            b.addEventListener('focus',function(){F.set(b,{noScroll:true});});card.appendChild(b);return b;
+          }
+          var stopButton=actionButton('Encerrar no outro aparelho','playback-stop',function(){control.requestStop();});
+          stopButton.style.display='none';
+          actionButton('Ver reprodução no Aura','playback-inspect',function(b){
+            b.disabled=true;stopButton.style.display='none';
+            control.inspect().then(function(r){
+              var messages={signed_out:'Entre na Conta Aura Premium para consultar os aparelhos.',
+                unknown_limit:'Atualize as conexões do serviço para consultar o limite. O provedor ainda não informou um valor válido.',
+                not_single:'O serviço informa mais de uma conexão permitida. A troca exclusiva é usada apenas nos planos de uma conexão.',
+                unavailable:'Controle de aparelhos aguardando configuração no servidor Aura.',
+                unsupported:'Este navegador não oferece os recursos necessários para controlar aparelhos.',
+                demo:'A demonstração não consulta aparelhos reais.'};
+              if(messages[r.state])status.textContent=messages[r.state];
+              else if(r.owner){
+                status.textContent=(r.owner.name||'Aparelho Aura')+' · Perfil '+(r.owner.profile||'Principal')+
+                  ' · Última confirmação: '+new Date(r.owner.last_seen_at).toLocaleTimeString()+
+                  '. Somente versões atualizadas do Aura aparecem aqui. A liberação do provedor pode demorar.';
+                stopButton.style.display='';
+              }else status.textContent='Nenhuma reprodução coordenada pelo Aura nesta conta e serviço. Outros players e versões antigas não aparecem nesta consulta.';
+            },function(){status.textContent='Não foi possível consultar os aparelhos. Confira sua conexão e tente novamente.';})
+              .then(function(){b.disabled=false;});
+          });
+        }
+        root.appendChild(card); paint(false);
+        return result;
+      };
+    }
+  }
   function playbackMessage(error) {
     if (!error) return '';
     var status = error.httpStatus || 0;
@@ -17,6 +156,7 @@
   function install(api, options) {
     options = options || {};
     if (!api || options.disabled || api._naturalInstalled) return;
+    installNavigation(api, options);
     api._naturalInstalled = true;
     var H = api.Home, P = api.Player, F = api.Focus, M = api.Modal;
     var doc = global.document;
@@ -224,5 +364,7 @@
       else H.renderRows();
     }};
   }
-  global.AuraExperience = {install: install, playbackMessage: playbackMessage};
+  global.AuraExperience = {install: install, installNavigation: installNavigation,
+    connectionInfo: connectionInfo, playbackMessage: playbackMessage};
 })(window);
+

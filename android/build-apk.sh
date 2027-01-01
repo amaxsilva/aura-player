@@ -14,7 +14,7 @@
 set -euo pipefail
 
 ANDROID_DIR="$(cd "$(dirname "$0")" && pwd)"
-OUT="${1:-$ANDROID_DIR/build/Aura_Player_Android_2.1.0_teste.apk}"
+OUT="${1:-$ANDROID_DIR/build/Aura_Player_Android_2.1.1_teste.apk}"
 BUILD="$ANDROID_DIR/build"
 DEPS="$ANDROID_DIR/.deps"
 KEYSTORE="$ANDROID_DIR/debug.keystore"
@@ -109,4 +109,5 @@ echo "APK gerado: $OUT"
 "$BT/aapt" dump badging "$OUT" | head -8
 ls -lh "$OUT"
 sha256sum "$OUT" 2>/dev/null || shasum -a 256 "$OUT"
+
 

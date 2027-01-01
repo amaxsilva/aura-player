@@ -258,7 +258,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(true);
         s.setAllowContentAccess(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        s.setUserAgentString(s.getUserAgentString() + " AuraPlayerAndroid/2.1.0");
+        s.setUserAgentString(s.getUserAgentString() + " AuraPlayerAndroid/2.1.1");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -292,7 +292,7 @@ public class MainActivity extends Activity {
     // =====================================================================
     private void initPlayer() {
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
-                .setUserAgent("AuraPlayerAndroid/2.1.0")
+                .setUserAgent("AuraPlayerAndroid/2.1.1")
                 .setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(15000)
                 .setReadTimeoutMs(30000);
@@ -412,6 +412,7 @@ public class MainActivity extends Activity {
             player.clearMediaItems();
         }
         if (playerView != null && !jsPlayerActive) playerView.setVisibility(View.GONE);
+        emit("stopped"); // Confirma stop/clear antes de liberar a sessão cooperativa.
     }
 
     private void selectTrack(int type, int index) {
@@ -748,4 +749,5 @@ public class MainActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 }
+
 
